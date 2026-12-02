@@ -20,11 +20,11 @@ import { SystemRegistry } from '@shared/core/registry';
 import { initializeBot, getActiveTelegramBot } from "./telegram.js";
 import { Cortex } from "../cortex.js";
 import { Soul } from "@shared/core/soul";
-import { deduplicateAndMergeIdentities, getDb } from "../database.js";
+import { deduplicateAndMergeIdentities, getDb, retryDbOperation } from "../database.js";
 import { APIService } from "@shared/services/api";
 import { initializeCortexModules } from "../RegistryInitializer.js";
 import { genId } from '@shared/core/idGen';
-import { getDedupKey, isDuplicateSend, markDeduplicated } from '../../modules/LiveStatusToolsModule.js';
+import { GlobalOutputDeduplicator } from '../kernel/GlobalOutputDeduplicator.js';
 
 // Register server-side persistent tool audit log handlers on globalThis
 (globalThis as any).getToolAuditLogs = () => {
@@ -173,27 +173,6 @@ export const broadcastTTSAudioStream = (base64Audio: string, text = '', isFinal 
 };
 
 // --- Server-Side Cron Action Builder ---
-function isSqliteBusy(err: any): boolean {
-  return err && (err.code === 'SQLITE_BUSY' || err.message?.includes('database is locked') || err.message?.includes('SQLITE_BUSY'));
-}
-
-async function withSqliteRetry<T>(label: string, db: any, fn: () => T): Promise<T> {
-  const maxRetries = 5;
-  let lastErr: any = null;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      return await Promise.resolve(fn());
-    } catch (err: any) {
-      lastErr = err;
-      if (!isSqliteBusy(err)) throw err;
-      const backoff = 200 * attempt;
-      console.warn(`[CRON_SQLITE_RETRY] ${label} hit SQLITE_BUSY (attempt ${attempt}/${maxRetries}). Retrying in ${backoff}ms...`);
-      await new Promise(resolve => setTimeout(resolve, backoff));
-    }
-  }
-  throw lastErr;
-}
-
 export const getCronAction = (id: string, name: string, repeating: boolean, db: any) => async () => {
   const startedAt = Date.now();
   let status = 'ok';
@@ -206,20 +185,20 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
   const recordRun = async () => {
     const durationMs = Date.now() - startedAt;
     try {
-      await withSqliteRetry('insert-cron-run', db, () => db.prepare(`
+      await retryDbOperation(() => db.prepare(`
         INSERT INTO cron_run_history (id, task_id, run_at, status, duration_ms, error)
         VALUES (?, ?, ?, ?, ?, ?)
-      `).run(`cr_${genId(9)}`, id, startedAt, status, durationMs, error));
+      `).run(`cr_${genId(9)}`, id, startedAt, status, durationMs, error), 'insert-cron-run');
       if (repeating) {
-        await withSqliteRetry('update-cron-status', db, () => db.prepare(
+        await retryDbOperation(() => db.prepare(
           "UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ? WHERE id = ?"
-        ).run(startedAt, status, error, id));
+        ).run(startedAt, status, error, id), 'update-cron-status');
       }
-      await withSqliteRetry('prune-cron-run', db, () => db.prepare(`
+      await retryDbOperation(() => db.prepare(`
         DELETE FROM cron_run_history WHERE task_id = ? AND id NOT IN (
           SELECT id FROM cron_run_history WHERE task_id = ? ORDER BY run_at DESC LIMIT 20
         )
-      `).run(id, id));
+      `).run(id, id), 'prune-cron-run');
     } catch (persistErr: any) {
       console.warn("[CRON] Failed to persist run record:", persistErr.message);
     }
@@ -233,14 +212,15 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
         const target = resolveHeartbeatTarget(db);
         if (scan.actionable && target) {
           console.log(`[HEARTBEAT] Actionable content found; reporting to ${target.chatType}:${target.contextId}`);
-          const reply = await NeuralInterface.processNeuralInput(
+          const hbRes = await NeuralInterface.processNeuralInputWithMeta(
             scan.prompt || '',
             target.senderName,
             target.contextId,
             target.chatType,
             true
           );
-          if (reply && reply.trim() && !/HEARTBEAT_SILENT/i.test(reply)) {
+          const reply = hbRes?.text || '';
+          if (!hbRes?.alreadyDelivered && !hbRes?.fallbackTriggered && reply && reply.trim() && !/HEARTBEAT_SILENT/i.test(reply)) {
             dispatchCronReply(reply, target.contextId);
           }
         } else {
@@ -253,14 +233,13 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
       return;
     }
     
-    await withSqliteRetry('fetch-cron-task', db, () => db.prepare("SELECT context_id, chat_type, sender_name, prompt, action, name FROM cron_tasks WHERE id = ?").get(id));
     let contextId = 'live_stream';
     let chatType = 'Live Chat';
     let senderName = 'System';
     let storedPrompt = '';
     let storedAction: string | null = null;
     try {
-      const task: any = await withSqliteRetry('fetch-cron-task', db, () => db.prepare("SELECT context_id, chat_type, sender_name, prompt, action, name FROM cron_tasks WHERE id = ?").get(id));
+      const task: any = await retryDbOperation(() => db.prepare("SELECT context_id, chat_type, sender_name, prompt, action, name FROM cron_tasks WHERE id = ?").get(id), 'fetch-cron-task');
       if (task) {
         contextId = task.context_id || contextId;
         chatType = task.chat_type || chatType;
@@ -275,15 +254,15 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
 
     // Add memory of the trigger
     const memoryId = genId(9);
-    await withSqliteRetry('insert-cron-memory', db, () => db.prepare(`
+    await retryDbOperation(() => db.prepare(`
       INSERT INTO memories (id, type, content, importance, speaker, context, timestamp)
       VALUES (?, 'system', ?, 0.8, 'System', ?, ?)
-    `).run(memoryId, `[SYSTEM_SIGNAL]: ${taskName} triggered.`, contextId, Date.now()));
+    `).run(memoryId, `[SYSTEM_SIGNAL]: ${taskName} triggered.`, contextId, Date.now()), 'insert-cron-memory');
 
     if (repeating) {
-      await withSqliteRetry('update-cron-lastrun', db, () => db.prepare("UPDATE cron_tasks SET lastRun = ? WHERE id = ?").run(Date.now(), id));
+      await retryDbOperation(() => db.prepare("UPDATE cron_tasks SET lastRun = ? WHERE id = ?").run(Date.now(), id), 'update-cron-lastrun');
     } else {
-      await withSqliteRetry('delete-cron-task', db, () => db.prepare("DELETE FROM cron_tasks WHERE id = ?").run(id));
+      await retryDbOperation(() => db.prepare("DELETE FROM cron_tasks WHERE id = ?").run(id), 'delete-cron-task');
       CronModule.getInstance().stopTask(id);
     }
 
@@ -299,15 +278,20 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
         action: storedAction,
       });
       
-      const reply = await NeuralInterface.processNeuralInput(
+      const cronRes = await NeuralInterface.processNeuralInputWithMeta(
          prompt,
          senderName,
          contextId,
          chatType,
          true
       );
+      const reply = cronRes?.text || '';
 
-      if (reply && reply.trim()) {
+      if (cronRes?.alreadyDelivered) {
+        console.log(`[CRON_DISPATCH] Cron reply already delivered directly via speak for ${taskName} (${contextId}).`);
+      } else if (cronRes?.fallbackTriggered && !reply.trim()) {
+        console.warn(`[CRON_DISPATCH] Gateway fallback triggered with empty reply for ${taskName}.`);
+      } else if (reply && reply.trim()) {
         console.log(`[CRON_DISPATCH] Generated reply: ${reply}`);
         dispatchCronReply(reply, contextId);
       }
@@ -325,12 +309,12 @@ export function dispatchCronReply(reply: string, contextId: string): void {
   // The speak tool already delivers to Telegram / web during neural processing.
   // Guard here prevents a second (duplicate) delivery of the same text.
   try {
-    const dedupKey = getDedupKey(contextId, reply);
-    if (isDuplicateSend(dedupKey)) {
+    const dedup = GlobalOutputDeduplicator.getInstance();
+    if (dedup.isDuplicate(reply, contextId || 'unknown')) {
       console.log('[CRON_DISPATCH] Deduplicated (already sent by speak tool) — skipping duplicate delivery.');
       return;
     }
-    markDeduplicated(dedupKey);
+    dedup.markSent(reply, contextId || 'unknown');
   } catch (dedupErr: any) {
     console.warn('[CRON_DISPATCH] Dedup check failed (continuing):', dedupErr?.message);
   }

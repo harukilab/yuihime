@@ -89,10 +89,10 @@ export async function retryDbOperation<T>(operation: () => T, label = 'DB operat
   let attempt = 0;
   while (true) {
     try {
-      return operation();
+      return await Promise.resolve(operation());
     } catch (err: any) {
       const msg = err?.message || '';
-      if (msg.includes('database is locked') || msg.includes('SQLITE_BUSY')) {
+      if (err?.code === 'SQLITE_BUSY' || msg.includes('database is locked') || msg.includes('SQLITE_BUSY')) {
         attempt++;
         if (attempt > maxRetries) {
           logDbRetry(label, `FAILED after ${maxRetries} retries: ${msg}`);
@@ -106,6 +106,43 @@ export async function retryDbOperation<T>(operation: () => T, label = 'DB operat
       }
       throw err;
     }
+  }
+}
+
+/**
+ * Centralized Telegram update deduplication helpers (shared across telegram.ts, MultiChannelQueue, and webhook).
+ */
+export function isTelegramUpdateProcessed(db: any, updateId: number | undefined | null): boolean {
+  if (!updateId || !db) return false;
+  try {
+    return !!db.prepare("SELECT 1 FROM telegram_update_ids WHERE update_id = ? LIMIT 1").get(updateId);
+  } catch {
+    return false;
+  }
+}
+
+export function isTelegramUpdatePendingOrProcessed(db: any, updateId: number | undefined | null): boolean {
+  if (!updateId || !db) return false;
+  if (isTelegramUpdateProcessed(db, updateId)) return true;
+  try {
+    return !!db.prepare("SELECT 1 FROM pending_messages WHERE update_id = ? LIMIT 1").get(updateId);
+  } catch {
+    return false;
+  }
+}
+
+export function recordTelegramUpdateProcessed(
+  db: any,
+  updateId: number | undefined | null,
+  chatId: number | string = '',
+  messageId: number = 0
+): void {
+  if (!updateId || !db) return;
+  try {
+    db.prepare("INSERT OR IGNORE INTO telegram_update_ids (update_id, processed_at, chat_id, message_id) VALUES (?, ?, ?, ?)")
+      .run(updateId, Date.now(), String(chatId ?? ''), messageId || 0);
+  } catch (e: any) {
+    console.warn("[TELEGRAM_DEDUP] Failed to record processed update:", e?.message || e);
   }
 }
 

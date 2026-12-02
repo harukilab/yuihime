@@ -210,7 +210,7 @@ import { AIService } from "./src/core/kernel/ai.js";
 import { CronModule } from "./src/core/kernel/cron.js";
 import { NeuralInterface } from "./src/core/kernel/NeuralInterface.js";
 import { MultiChannelQueue } from "./src/core/kernel/MultiChannelQueue.js";
-import { closeDatabase } from "./src/core/database.js";
+import { closeDatabase, isTelegramUpdatePendingOrProcessed } from "./src/core/database.js";
 import { flushUsageSummary } from "./src/core/kernel/ai/usageTracker.js";
 
 // --- Settings System ---
@@ -451,22 +451,21 @@ async function startServer() {
     res.json({ status: "ok", timestamp: Date.now() });
   });
 
-  // Telegram webhook receiver
+  // Telegram webhook receiver (bounded in-memory dedup + read-only DB check; telegram.ts records telegram_update_ids after delivery)
+  const recentWebhookUpdateIds = new Set<number>();
   app.post("/api/telegram-webhook", (req, res) => {
     try {
       const updateId = req.body?.update_id;
       let isDuplicate = false;
       if (typeof updateId === 'number') {
-        try {
-          const exists = db.prepare("SELECT 1 FROM telegram_update_ids WHERE update_id = ?").get(updateId);
-          if (exists) {
-            isDuplicate = true;
-          } else {
-            db.prepare("INSERT INTO telegram_update_ids (update_id, processed_at, chat_id, message_id) VALUES (?, ?, ?, ?)")
-              .run(updateId, Date.now(), req.body?.message?.chat?.id || req.body?.channel_post?.chat?.id, req.body?.message?.message_id || req.body?.channel_post?.message_id);
+        if (recentWebhookUpdateIds.has(updateId) || isTelegramUpdatePendingOrProcessed(db, updateId)) {
+          isDuplicate = true;
+        } else {
+          recentWebhookUpdateIds.add(updateId);
+          if (recentWebhookUpdateIds.size > 1000) {
+            const oldest = recentWebhookUpdateIds.values().next().value;
+            if (oldest !== undefined) recentWebhookUpdateIds.delete(oldest);
           }
-        } catch (dbErr: any) {
-          console.warn("[SERVER] Telegram dedup DB warn:", dbErr.message || dbErr);
         }
       }
 

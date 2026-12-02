@@ -12,6 +12,10 @@ export class GlobalOutputDeduplicator {
     return GlobalOutputDeduplicator.instance;
   }
 
+  private normalize(str: string): string {
+    return (str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
   private hash(str: string): string {
     let h = 0;
     for (let i = 0; i < str.length; i++) {
@@ -21,17 +25,23 @@ export class GlobalOutputDeduplicator {
     return Math.abs(h).toString(36);
   }
 
+  private makeKey(content: string, contextKey: string): string | null {
+    const normalized = this.normalize(content);
+    if (!normalized || !contextKey) return null;
+    return `${contextKey}:${this.hash(normalized)}`;
+  }
+
   public isDuplicate(content: string, contextKey: string): boolean {
-    if (!content || !contextKey) return false;
-    const key = `${contextKey}:${this.hash(content)}`;
+    const key = this.makeKey(content, contextKey);
+    if (!key) return false;
     const now = Date.now();
     this.cleanup(now);
     return this.recentOutputs.has(key);
   }
 
   public markSent(content: string, contextKey: string): void {
-    if (!content || !contextKey) return;
-    const key = `${contextKey}:${this.hash(content)}`;
+    const key = this.makeKey(content, contextKey);
+    if (!key) return;
     this.recentOutputs.set(key, Date.now());
   }
 

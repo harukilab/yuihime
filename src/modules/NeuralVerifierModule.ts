@@ -76,6 +76,20 @@ export const NeuralVerifierModule: CortexModule = {
       return { ...context, verifierStatus: 'disabled' };
     }
 
+    // Never burn an extra LLM call when the gateway already fell back, or mid-loop
+    // while non-delivery tools are scheduled to execute.
+    if (context.fallbackTriggered) {
+      return { ...context, verifierStatus: 'skipped_fallback' };
+    }
+    const toolsToCall = Array.isArray(context.toolsToCall) ? context.toolsToCall : [];
+    const hasRealToolCalls = toolsToCall.some((tc: any) => {
+      const name = tc?.tool || tc?.name || '';
+      return name && !['speak', 'final_answer', 'status_update'].includes(name);
+    });
+    if (hasRealToolCalls) {
+      return { ...context, verifierStatus: 'skipped_tool_turn' };
+    }
+
     console.log('[VERIFIER] Executing consolidated neural integrity check...');
     const logs = context.logs || [];
     let currentInput = input;
@@ -113,12 +127,19 @@ export const NeuralVerifierModule: CortexModule = {
       const dialogueText = StandardizedProcessor.sanitizeOutput(context.processedResponse || currentInput || "");
       const lowerDialogue = dialogueText.toLowerCase();
 
-      const keywords = (config.errorKeywords || "error, don't know")
+      // Long helpful explanations or code blocks discussing an error are normal answers, not AI failures.
+      const looksLikeSubstantiveReply = dialogueText.length > 220 || dialogueText.includes('```');
+      const customKeywordsConfigured = Boolean(config.errorKeywords && config.errorKeywords !== "error, don't know, cannot help, failed, API error");
+      const keywords = (config.errorKeywords || "API error, an error occurred, i don't know, cannot help, failed to process")
         .split(',')
         .map((k: string) => k.trim().toLowerCase())
         .filter((k: string) => k.length > 0);
 
-      const hasError = keywords.some((k: string) => {
+      const hasError = !looksLikeSubstantiveReply && keywords.some((k: string) => {
+        // When using legacy single-word defaults ("error", "failed", "don't know"), require stronger failure phrasing
+        if (!customKeywordsConfigured && (k === 'error' || k === 'failed')) {
+          return /\b(api error|internal error|system error|an error occurred|failed to (process|execute|generate|connect))\b/i.test(lowerDialogue);
+        }
         if (!lowerDialogue.includes(k)) return false;
 
         // Check for false positives to avoid interrupting conversational uses of the words
@@ -185,9 +206,11 @@ export const NeuralVerifierModule: CortexModule = {
           const resultContext = await gateway.run(compiledPrompt, state, context);
           
           // Merge repaired output
-          currentInput = resultContext.rawResult || currentInput;
-          fallbackTriggered = true;
-          logs.push('[VERIFIER] Immersive error correction recovery complete.');
+          if (resultContext.rawResult && !resultContext.fallbackTriggered) {
+            currentInput = resultContext.rawResult;
+            fallbackTriggered = true;
+            logs.push('[VERIFIER] Immersive error correction recovery complete.');
+          }
         }
       }
     }
@@ -195,7 +218,8 @@ export const NeuralVerifierModule: CortexModule = {
     if (fallbackTriggered) {
       return { 
         ...context, 
-        rawResult: currentInput, 
+        rawResult: currentInput,
+        processedResponse: StandardizedProcessor.sanitizeOutput(currentInput) || context.processedResponse,
         verifierStatus: 'corrected' 
       };
     }

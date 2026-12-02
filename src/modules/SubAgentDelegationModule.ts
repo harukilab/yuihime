@@ -2,18 +2,27 @@ import { CortexModule, ModuleType, AgentState } from '@shared/include/types';
 import { SubAgentManager } from '../core/agents/SubAgentManager';
 import { SubAgentRegistry } from '../core/agents/SubAgentRegistry';
 
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function evaluateDelegation(input: string, state: AgentState, context: any, agents: any[]): { shouldDelegate: boolean; agentId?: string; reason?: string } {
   if (!input || input.trim().length === 0) {
     return { shouldDelegate: false, reason: 'empty_input' };
   }
 
   const lowerInput = input.toLowerCase();
+  const hasActionCue = /\b(create|generate|make|write|draft|design|research|analyze|explore|plan|build|buat|buatin|tuliskan|carikan|desain)\b/i.test(lowerInput);
+  if (!hasActionCue) {
+    return { shouldDelegate: false, reason: 'no_explicit_delegation_cue' };
+  }
 
   for (const agent of agents) {
-    const matchesCapability = agent.capabilities.some((cap: string) => 
-      lowerInput.includes(cap.toLowerCase()) || 
-      fuzzyMatch(lowerInput, cap.toLowerCase())
-    );
+    const matchesCapability = agent.capabilities.some((cap: string) => {
+      const cleanCap = cap.trim().toLowerCase();
+      if (cleanCap.length < 3) return false;
+      return new RegExp(`\\b${escapeRegex(cleanCap)}\\b`, 'i').test(lowerInput);
+    });
 
     if (matchesCapability) {
       const manager = SubAgentManager.getInstance();
@@ -29,13 +38,6 @@ function evaluateDelegation(input: string, state: AgentState, context: any, agen
   }
 
   return { shouldDelegate: false, reason: 'no_matching_agent' };
-}
-
-function fuzzyMatch(input: string, capability: string): boolean {
-  const words = input.split(/\s+/);
-  const capWords = capability.split(/[\s_-]+/);
-  const matchCount = words.filter((w: string) => capWords.some((cw: string) => cw.includes(w) || w.includes(cw))).length;
-  return matchCount >= Math.ceil(capWords.length / 2);
 }
 
 export const SubAgentDelegationModule: CortexModule = {

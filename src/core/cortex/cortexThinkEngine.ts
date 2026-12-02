@@ -316,9 +316,36 @@ export async function executeCortexThink(
   const soulContext = await SystemRegistry.runCortexPhase('soul' as any, input, state, { ...preContext, think });
 
   if (soulContext.subAgentDelegation?.delegated && soulContext.subAgentDelegation?.shouldUseDirectResponse && soulContext.subAgentResponse) {
-    console.log(`[CORTEX] Sub-agent delegation successful. Using sub-agent response directly.`);
+    console.log(`[CORTEX] Sub-agent delegation successful. Returning sub-agent response directly.`);
     finalAnswer = soulContext.subAgentResponse;
     logs.push(`[SUB_AGENT] Response delegated to ${soulContext.subAgentDelegation.agentId}`);
+    stateMachine.transitionTo('IDLE');
+    return {
+      response: finalAnswer,
+      logs,
+      nextMood: {},
+      moodImpact: {},
+      sentiment: 0.5,
+      newMemories: [],
+      actions: soulContext.subAgentActions || [],
+      perceivedNameUpdate: preContext.perceivedNameUpdate,
+      linkedAccountUpdate: preContext.linkedAccountUpdate,
+      viewerProfileUpdate: undefined,
+      shouldStartDreaming: false,
+      animations: ['SMILE'],
+      tone: { pitch: 1.0, speed: 1.0, emotionalBias: 'neutral' },
+      tool_calls: [],
+      updatedPlan: currentPlan,
+      iterations: iterationsHistory,
+      moodDelta: {},
+      relationDelta: {},
+      queuedIdentityUpdate: {},
+      fallbackTriggered: false,
+      handledBySpeak: false,
+      systemHealth: state.systemHealth,
+      status: 'completed' as const,
+      pendingToolRef: undefined
+    };
   }
   
   let resolvedPersona = activePersona;
@@ -509,6 +536,8 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
   let toolsToCall: any[] = snapshot ? (snapshot.toolsToExecute || []) : [];
   let processedResponse = "";
   let speakDeliveredDirectly = false;
+  let speakDeliveredFinalTurn = false;
+  let speakRejectionCount = 0;
   // Cron one-reply guard: when a cron/scheduler tool succeeds in this turn and a
   // speak already delivered its confirmation directly, the redundant final answer
   // (a second message on the same channel) must be swallowed.
@@ -806,6 +835,7 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
         logs.push(`[CORTEX_NATIVE] Detected ${nativeCalls.length} native tool call(s) from '${loopContext.activeProvider || 'unknown'}' and consuming them via the tool channel.`);
       } else if (rawResultStr.trim().length > 0) {
         processedResponse = stripInlineToolCallFragments(rawResultStr);
+        speakDeliveredFinalTurn = false;
         logs.push(`[CORTEX_NATIVE] No native tool calls; captured plain-text final reply (${rawResultStr.length} chars).`);
         break;
       }
@@ -1648,6 +1678,28 @@ if (typeof parsedArgs === 'string') {
 
       const toolResults = await Promise.all(toolPromises);
 
+      // Derive delivery flags deterministically after all tool promises settle.
+      let speakRanThisIter = false;
+      for (let idx = 0; idx < toolResults.length; idx++) {
+        const res = toolResults[idx];
+        const tc = toolsToCall[idx];
+        const tName = tc?.tool || tc?.name;
+        if (res?.success && (tName === 'speak' || tName === 'final_answer')) {
+          if (res.observation?.sentDirectly === true) {
+            speakDeliveredDirectly = true;
+            speakRanThisIter = true;
+          }
+        }
+      }
+      if (speakRanThisIter) {
+        speakDeliveredFinalTurn = true;
+      } else if (toolResults.some((r: any, idx: number) => {
+        const tn = toolsToCall[idx]?.tool || toolsToCall[idx]?.name;
+        return r?.success && r?.observation?.isFinalReply && !r?.observation?.sentDirectly && tn !== 'speak';
+      })) {
+        speakDeliveredFinalTurn = false;
+      }
+
       eventBus.emit('EXECUTING_COMPLETED', { results: toolResults });
       stateMachine.transitionTo('IDLE');
 
@@ -1836,6 +1888,12 @@ if (typeof parsedArgs === 'string') {
           animations = finalReplyResult.observation.animations || animations;
           moodImpact = finalReplyResult.observation.mood_impact || moodImpact;
         }
+      } else if (realTools.length === 0 && !realToolFailurePending) {
+        speakRejectionCount++;
+        if (speakRejectionCount >= 2) {
+          logs.push("[CORTEX] Delivery-only tools did not produce a final reply after retry. Stopping cognitive loop to prevent token waste.");
+          break;
+        }
       }
 
       // IMAGE-GENERATION TURN BUDGET (anti-runaway-photo guard).
@@ -1929,7 +1987,7 @@ if (typeof parsedArgs === 'string') {
     }
   }
 
-  if (!isIntentionalEmpty && (!finalAnswer || finalAnswer.length < 5)) {
+  if (!isIntentionalEmpty && !loopContext.fallbackTriggered && (!finalAnswer || finalAnswer.length < 5)) {
     if (isFailsafeEnabled) {
       logs.push("[KERNEL_FAIL_SAFE] Detected empty or heavily clipped output (< 5 chars). Triggering dynamic LLM reprocessing fallback... (Incrementing formatting errors count)");
       state.systemHealth.consecutive_formatting_errors = (state.systemHealth.consecutive_formatting_errors || 0) + 1;
@@ -1991,10 +2049,23 @@ if (typeof parsedArgs === 'string') {
   const finalSpeech = speakCall?.args?.speech && typeof speakCall.args.speech === 'string' ? speakCall.args.speech : finalAnswer;
 
   const dedup = GlobalOutputDeduplicator.getInstance();
+  const handledBySpeak = Boolean(
+    speakDeliveredDirectly && (
+      cronActionDoneThisTurn ||
+      speakDeliveredFinalTurn ||
+      !finalSpeech ||
+      finalSpeech.trim().length < 3 ||
+      dedup.isDuplicate(finalSpeech, contextId || 'web_default')
+    )
+  );
   if (speakDeliveredDirectly && cronActionDoneThisTurn) {
     // Cron one-reply guard: the confirmation speak already reached the user directly.
     // Swallow the redundant final answer so only ONE message is delivered per request.
     console.log("[CORTEX] Suppressing redundant final answer: cron confirmation already delivered via speak this turn.");
+    if (finalSpeech) {
+      try { dedup.markSent(finalSpeech, contextId || 'web_default'); } catch (_) { /* non-fatal */ }
+    }
+  } else if (handledBySpeak) {
     if (finalSpeech) {
       try { dedup.markSent(finalSpeech, contextId || 'web_default'); } catch (_) { /* non-fatal */ }
     }
@@ -2026,6 +2097,7 @@ if (typeof parsedArgs === 'string') {
      relationDelta: {},
      queuedIdentityUpdate: {},
       fallbackTriggered: kernelFailsafeTriggered || loopContext.fallbackTriggered || false,
+      handledBySpeak,
      systemHealth: state.systemHealth,
      status: 'completed' as const,
      pendingToolRef: undefined
@@ -2052,20 +2124,13 @@ if (typeof parsedArgs === 'string') {
   }
 
   // Continuation in background so delivery is not blocked by post-processing.
+  // Note: skip re-running 'finalize' (ToolExecutorModule) on finalAnswer so tools cannot be re-executed after loop exit.
   setImmediate(async () => {
     try {
-      const postContext = await SystemRegistry.runCortexPhase('finalize', finalAnswer, state, {
-        ...augContext,
-        rawResult: loopContext.parsedData || { final_answer: finalAnswer }
-      });
-
-      const mergedMemories = [...(loopGeneratedMemories || [])];
-      if (postContext.newMemories) {
-        mergedMemories.push(...postContext.newMemories);
-      }
-
       const logicContext = await SystemRegistry.runCortexPhase('logic', finalAnswer, state, {
-        ...postContext,
+        ...augContext,
+        toolsToCall: [],
+        rawResult: loopContext.parsedData || { final_answer: finalAnswer },
         systemConfig: cortexInstance.getConfig(),
         think: (p: string, opts?: { model?: string; jsonMode?: boolean }) => cortexInstance.thinkSimple(p, opts?.jsonMode ?? false, opts?.model)
       });
@@ -2073,15 +2138,10 @@ if (typeof parsedArgs === 'string') {
       const rawDialogueSource = logicContext.processedResponse || finalAnswer;
       const finalCleanRes = APIService.cleanAIOutput(StandardizedProcessor.sanitizeOutput(rawDialogueSource, isProactiveRun));
       const dedup = GlobalOutputDeduplicator.getInstance();
-      if (!dedup.isDuplicate(finalCleanRes, contextId || 'web_default')) {
+      if (!handledBySpeak && !dedup.isDuplicate(finalCleanRes, contextId || 'web_default')) {
         dedup.markSent(finalCleanRes, contextId || 'web_default');
         eventBus.emit('OUTPUT_EMITTED', { response: finalCleanRes });
       }
-
-      immediateResult.newMemories = mergedMemories;
-      immediateResult.moodDelta = logicContext.moodDelta || {};
-      immediateResult.relationDelta = logicContext.relationDelta || {};
-      immediateResult.queuedIdentityUpdate = logicContext.queuedIdentityUpdate || {};
     } catch (bgErr: any) {
       console.error('[CORTEX_BG] Background phase failed:', bgErr?.message || bgErr);
     }

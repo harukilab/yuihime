@@ -1,23 +1,6 @@
 import { ToolModule, ModuleType } from '@shared/include/types';
 import { SettingsManager } from '@/core/kernel/settings';
-
-const DEDUP_WINDOW_MS = 300_000;
-const dedupRegistry = new Map<string, number>();
-
-export function getDedupKey(contextId: string, text: string): string {
-  const normalized = (text || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${contextId || 'unknown'}::${normalized}`;
-}
-
-export function isDuplicateSend(key: string): boolean {
-  const now = Date.now();
-  const last = dedupRegistry.get(key);
-  return !!(last && now - last < DEDUP_WINDOW_MS);
-}
-
-export function markDeduplicated(key: string): void {
-  dedupRegistry.set(key, Date.now());
-}
+import { GlobalOutputDeduplicator } from '@/core/kernel/GlobalOutputDeduplicator';
 
 export function stripAsteriskActions(text: string): string {
   // Controlled by [dialogue] strip_asterisk_actions in config.toml (default: true).
@@ -111,9 +94,10 @@ export const SendStatusUpdateTool: ToolModule = {
       const hostPort = process.env.PORT || "3000";
       const senderName = context?.userName || context?.state?.relation?.uid || "Unknown";
       const contextId = context?.contextId || "";
-      const dedupKey = getDedupKey(contextId, args.message);
+      const dedupCtx = contextId || 'unknown';
+      const dedup = GlobalOutputDeduplicator.getInstance();
 
-      if (isDuplicateSend(dedupKey)) {
+      if (dedup.isDuplicate(args.message, dedupCtx)) {
         return { status: "skipped", info: `Duplicate status_update suppressed for: ${args.message}`, senderName };
       }
 
@@ -145,7 +129,7 @@ export const SendStatusUpdateTool: ToolModule = {
         console.warn("[LiveStatus] Failed to send status update to stream events (bypassed):", fetchErr.message);
       }
 
-      markDeduplicated(dedupKey);
+      dedup.markSent(args.message, dedupCtx);
 
       return { status: "success", info: `Status update sent: ${args.message}`, senderName };
     } catch (err: any) {
@@ -212,13 +196,20 @@ export const SendFinalReplyTool: ToolModule = {
         };
       }
 
-      const dedupKey = getDedupKey(contextId, speech);
+      const dedupCtx = contextId || 'unknown';
+      const dedup = GlobalOutputDeduplicator.getInstance();
 
-      if (isDuplicateSend(dedupKey)) {
+      if (dedup.isDuplicate(speech, dedupCtx)) {
         return {
           status: "skipped",
+          isFinalReply: true,
+          speech,
+          animations: args.animations || [],
+          mood_impact: args.mood_impact || {},
           info: `Duplicate speak suppressed for: ${speech}`,
-          senderName
+          senderName,
+          sentDirectly: false,
+          suppressedFinal: true
         };
       }
 
@@ -281,8 +272,8 @@ export const SendFinalReplyTool: ToolModule = {
         }
       }
 
-      if (delivered || sentDirectly) {
-        markDeduplicated(dedupKey);
+      if (sentDirectly) {
+        dedup.markSent(speech, dedupCtx);
       }
 
       if (sentDirectly && state) {

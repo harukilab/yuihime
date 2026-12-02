@@ -1,6 +1,15 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.392] - 2026-12-02
+### Fix: Cegah pemrosesan ulang pesan & pemborosan token; pusatkan deduplikasi & retry
+- Hapus duplikasi insert pending_messages saat gateway fallback (NeuralInterface & cortexRouter) serta blokir pesan/update_id duplikat sebelum masuk antrean.
+- Teruskan status handledBySpeak / alreadyDelivered dari cortexThinkEngine ke NeuralInterface, MultiChannelQueue, dan Telegram agar pesan yang sudah dikirim via speak tidak memicu thinkSimple ulang atau kirim ganda, serta hentikan loop ketika speak skipped/rejected atau fallback sudah aktif.
+- Hapus duplikasi penulisan DB & memori pada NeuralInterface (queueMicrotask ganda), perketat NeuralVerifierModule agar tidak memicu LLM ekstra untuk balasan normal, dan perbaiki webhook dedup di server.ts.
+- Pusatkan GlobalOutputDeduplicator (normalisasi whitespace/case, menggantikan LiveStatusToolsModule dedupRegistry & MultiChannelQueue recentOutputHashes), helper telegram_update_ids di database.ts, retryDbOperation, dan deliverPlatformReply di MultiChannelQueue.
+- Perketat SubAgentDelegationModule (butuh cue aksi eksplisit & word-boundary) dan langsung kembalikan respons sub-agen di cortexThinkEngine tanpa lanjut ke loop LLM utama.
+
+
 ## [4.391] - 2026-12-02
 ### Refactor: Penyederhanaan arsitektur ke fitur inti YuiHime (Web + Telegram + Live2D + Cron + Logs)
 - Membuang fitur berat & tidak terpakai pada UI dan backend: VRM/Three.js, webcam MediaPipe tracking, mode Stream/OBS overlay beserta simulator alert/chat, bridge Discord & Twitter, script Otome, modul simulator AGI/LifeSimulation, serta visualisasi matrix/graph (`d3`/`recharts`).

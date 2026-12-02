@@ -9,7 +9,7 @@ import { activeTelegramBot } from "../server/telegram.js";
 import { GlobalOutputDeduplicator } from "./GlobalOutputDeduplicator.js";
 import { Kernel } from "../kernel/core.js";
 import { stateMachine } from "./state-machine.js";
-import { logDbRetry } from "../database.js";
+import { isTelegramUpdatePendingOrProcessed, isTelegramUpdateProcessed, recordTelegramUpdateProcessed, retryDbOperation } from "../database.js";
 import { getFocusGoal, getGoalChildren } from "../goalDecomposition.js";
 import { genId } from '@shared/core/idGen';
 import { injectCharacterName } from "./characterName.js";
@@ -34,34 +34,12 @@ async function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, label:
   }
 }
 
-function isSqliteBusy(err: any): boolean {
-  return err && (err.code === 'SQLITE_BUSY' || err.message?.includes('database is locked') || err.message?.includes('SQLITE_BUSY'));
-}
-
-async function withSqliteRetry<T>(label: string, db: any, fn: () => T): Promise<T> {
-  const maxRetries = 5;
-  let lastErr: any = null;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    try {
-      return await Promise.resolve(fn());
-    } catch (err: any) {
-      lastErr = err;
-      if (!isSqliteBusy(err)) throw err;
-      const backoff = 200 * attempt;
-      console.warn(`[QUEUE_SQLITE_RETRY] ${label} hit SQLITE_BUSY (attempt ${attempt}/${maxRetries}). Retrying in ${backoff}ms...`);
-      logDbRetry(label, `SQLITE_BUSY (attempt ${attempt}/${maxRetries}), retrying in ${backoff}ms`);
-      await new Promise(resolve => setTimeout(resolve, backoff));
-    }
-  }
-  logDbRetry(label, `FAILED after ${maxRetries} retries`);
-  throw lastErr;
-}
-
 export interface ReplyMeta {
   mood?: NeuralReplyResult['mood'];
   emotion?: NeuralReplyResult['emotion'];
   sentiment?: number;
   fallbackTriggered?: boolean;
+  alreadyDelivered?: boolean;
 }
 
 export interface QueueItem {
@@ -109,18 +87,12 @@ export class MultiChannelQueue {
   private activeBgWorkers = 0;
   private maxBgWorkers = 2; // reduced from 4 to avoid SQLite busy contention
   private runningBgMsgIds = new Set<string>();
+  private activeLiveMsgIds = new Set<string>();
 
   // Proactive Impulse Engine Trackers
   private lastProactiveTime = Date.now();
   private isProactiveRunning = false;
   private lastHighFreqNotifyTime = 0;
-
-  // Output dedup: track recently delivered message hashes to prevent duplicate sends.
-  // Window widened from 10s to 300s to cover the cognitive pipeline duration (up to
-  // 240s) so the same message from a pipeline/second retry is still filtered out. The hash
-  // is scoped per contextId so different channels/users do not suppress each other.
-  private recentOutputHashes: { hash: string; timestamp: number }[] = [];
-  private static readonly OUTPUT_DEDUP_WINDOW_MS = 300000;
 
   // Crash-recovery: a pending row stuck in 'processing' longer than this TTL
   // will be reclaimed as 'pending' so it gets processed again after restart.
@@ -348,13 +320,27 @@ export class MultiChannelQueue {
     const now = Date.now();
     this.recentMsgHashes = this.recentMsgHashes.filter(h => now - h.timestamp < dedupWindow);
     const isDuplicate = this.recentMsgHashes.some(h => h.hash === dedupHash);
-    if (!isDuplicate) {
-      this.recentMsgHashes.push({ hash: dedupHash, timestamp: now });
+    if (isDuplicate) {
+      console.log(`[QUEUE_DEDUP] Duplicate message detected from ${senderName} (${contextId}). Skipping.`);
+      onReply("");
+      return;
     }
 
+    // Hard persistent dedup for Telegram update_id before writing to pending_messages
+    if (this.db && source?.updateId && isTelegramUpdatePendingOrProcessed(this.db, source.updateId)) {
+      console.log(`[QUEUE_DEDUP] Skipping duplicate Telegram update_id=${source.updateId} from ${senderName}.`);
+      onReply("");
+      return;
+    }
+
+    this.recentMsgHashes.push({ hash: dedupHash, timestamp: now });
+
     // Write-ahead: persist to pending_messages BEFORE deciding its path.
-    // Live-path rows are immediately marked 'processing' (synchronously) so the background dispatcher (30s)
-    // does not duplicate the work; sampled rows are left as 'pending'.
+    // Live-path rows are inserted directly as 'processing' (with started_at) so the background dispatcher
+    // never picks them up in parallel, even if SQLite hits transient contention.
+    const willDivertBusy = freq >= 4 && !isPrivateChat && this.queue.length > 0;
+    const initialStatus = this.holdMode ? 'held' : (willDivertBusy ? 'pending' : 'processing');
+    const initialStartedAt = initialStatus === 'processing' ? timestamp : null;
     let pendingId: string | undefined;
     if (this.db) {
       try {
@@ -366,11 +352,11 @@ export class MultiChannelQueue {
           contextId,
           chatType,
           timestamp,
-          'pending',
+          initialStatus,
           source?.chatId ?? null,
           source?.sourceMessageId ?? null,
           source?.updateId ?? null,
-          null
+          initialStartedAt
         );
       } catch (dbErr) {
         console.error("[QUEUE_PERSIST_ERR] Failed to persist incoming message:", dbErr);
@@ -380,9 +366,6 @@ export class MultiChannelQueue {
 
     // Hold mode: store incoming messages without processing
     if (this.holdMode) {
-      if (pendingId) {
-        try { this.stmtMarkHeld.run(pendingId); } catch (e) {}
-      }
       this.heldMessages.push({ input, senderName, contextId, chatType, timestamp, onReply, onError, pendingId, ...(source || {}) });
       console.log(`[QUEUE_HOLD] Incoming message from ${senderName} held (hold mode active).`);
       return;
@@ -392,9 +375,7 @@ export class MultiChannelQueue {
     ChatSummaryEngine.getInstance().noteIncomingMessage({ speaker: senderName, text: input, timestamp, chatType });
 
     // 2. Evaluate the Queue based on Chat Speed & Frequency
-    const threshold = 4; // Message threshold per 15 seconds to enable High-Frequency Sampling
-
-    if (freq >= threshold && !isPrivateChat) {
+    if (willDivertBusy) {
       // BUSY MODE: perform selective sampling to prevent AI overload & database lag (Only for busy groups/streaming, not private chats)
       // If the main queue already has active pending messages (> 1), skip the direct responder for this message,
       // but this message will still be summarized in the background so Yui knows the context.
@@ -418,18 +399,9 @@ export class MultiChannelQueue {
       }
     }
 
-    if (isDuplicate) {
-      console.log(`[QUEUE_DEDUP] Duplicate message detected from ${senderName} (${contextId}). Skipping.`);
-      if (pendingId) {
-        try { this.stmtMarkCompleted.run(pendingId); } catch (e) {}
-      }
-      onReply("");
-      return;
-    }
-
     // QUIET MODE or Selected (Sampled) Message: add to the active cognition queue for a full reply
     if (pendingId) {
-      try { this.stmtMarkProcessing.run(Date.now(), pendingId); } catch (e) {}
+      this.activeLiveMsgIds.add(pendingId);
     }
     this.queue.push({
       input,
@@ -496,8 +468,8 @@ export class MultiChannelQueue {
           break;
         }
 
-        // Avoid processing messages that are currently running on another worker
-        if (this.runningBgMsgIds.has(row.id)) {
+        // Avoid processing messages that are currently running on another worker or live queue
+        if (this.runningBgMsgIds.has(row.id) || this.activeLiveMsgIds.has(row.id)) {
           continue;
         }
 
@@ -509,6 +481,92 @@ export class MultiChannelQueue {
     } catch (e) {
       console.error("[QUEUE_BG_SCHEDULER_ERR] Failed to run database pending queue scan:", e);
     }
+  }
+
+  /**
+   * Centralized platform delivery helper (GlobalOutputDeduplicator + Telegram / EventBus + WS broadcast)
+   * used by background pending worker, proactive impulse, and suspended-task resume.
+   */
+  private async deliverPlatformReply(opts: {
+    reply: string;
+    contextId: string;
+    senderName: string;
+    chatType: string;
+    chatId?: string;
+    replyToMessageId?: number;
+    logTag: string;
+    broadcastStateUpdate?: boolean;
+    emitLocalAsInternal?: boolean;
+  }): Promise<boolean> {
+    const {
+      reply,
+      contextId,
+      senderName,
+      chatType,
+      chatId,
+      replyToMessageId,
+      logTag,
+      broadcastStateUpdate = false,
+      emitLocalAsInternal = false,
+    } = opts;
+
+    const dedup = GlobalOutputDeduplicator.getInstance();
+    if (dedup.isDuplicate(reply, contextId)) {
+      console.log(`[GLOBAL_DEDUP] Skipping duplicate ${logTag} output for ${senderName} (${contextId}).`);
+      return false;
+    }
+    dedup.markSent(reply, contextId);
+
+    if (contextId.startsWith("tg_")) {
+      const targetChatId = chatId || contextId.split("|")[0].replace("tg_", "");
+      try {
+        const bot = (globalThis as any).activeTelegramBot || activeTelegramBot;
+        if (bot) {
+          const sendOpts: any = {};
+          if (replyToMessageId) sendOpts.reply_to_message_id = replyToMessageId;
+          await Promise.race([
+            bot.telegram.sendMessage(targetChatId, reply, Object.keys(sendOpts).length > 0 ? sendOpts : undefined),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('[TELEGRAM_BG_SEND_TIMEOUT] sendMessage timed out')), 15000))
+          ]);
+          console.log(`[${logTag}] Sent Telegram message to Chat ID: ${targetChatId}`);
+        } else {
+          console.warn(`[${logTag}] Telegram Bot offline when reply ready. Memory saved in database.`);
+        }
+      } catch (tgErr: any) {
+        console.error(`[${logTag}] Failed to send Telegram message:`, tgErr?.message || tgErr);
+      }
+    } else {
+      eventBus.emit('OUTPUT_EMITTED', {
+        response: reply,
+        ...(emitLocalAsInternal ? { isInternal: true } : {})
+      });
+      console.log(`[${logTag}] Emitted local response signal via Event Bus.`);
+    }
+
+    try {
+      if (broadcastStateUpdate) {
+        broadcastToWS({
+          type: "state_update",
+          data: {
+            state: { status: "talking" },
+            activeSubtitle: reply,
+            typedSubtitle: reply,
+            isSubtitleTyping: false,
+            animations: ["TALK", "SMILE"]
+          }
+        });
+      }
+      broadcastToWS({
+        type: "remote_response_sent",
+        data: {
+          reply,
+          channel: chatType,
+          contextId
+        }
+      });
+    } catch (_) {}
+
+    return true;
   }
 
   /**
@@ -526,19 +584,12 @@ export class MultiChannelQueue {
 
     // Anti-duplicate: if this Telegram row's update_id is already recorded as SENT (crash happened
     // after a successful send but before mark completed), do not reprocess it — just finish it.
-    if (pending.update_id) {
-      try {
-        const alreadyDelivered = this.db.prepare("SELECT 1 FROM telegram_update_ids WHERE update_id = ?").get(pending.update_id);
-        if (alreadyDelivered) {
-          console.log(`[QUEUE_RECOVERY] Row ${pending.id} (update_id ${pending.update_id}) already delivered before crash. Marking completed without re-processing.`);
-          this.stmtMarkCompleted.run(pending.id);
-          this.runningBgMsgIds.delete(pending.id);
-          this.activeBgWorkers = Math.max(0, this.activeBgWorkers - 1);
-          return;
-        }
-      } catch (dedupCheckErr) {
-        console.warn(`[QUEUE_RECOVERY] Update-dedup check failed (non-fatal):`, dedupCheckErr?.message || dedupCheckErr);
-      }
+    if (pending.update_id && isTelegramUpdateProcessed(this.db, pending.update_id)) {
+      console.log(`[QUEUE_RECOVERY] Row ${pending.id} (update_id ${pending.update_id}) already delivered before crash. Marking completed without re-processing.`);
+      try { this.stmtMarkCompleted.run(pending.id); } catch (_) {}
+      this.runningBgMsgIds.delete(pending.id);
+      this.activeBgWorkers = Math.max(0, this.activeBgWorkers - 1);
+      return;
     }
 
     console.log(`[QUEUE_BG_WORKER_START] Starting parallel cognitive processing (${this.activeBgWorkers}/${this.maxBgWorkers}) for ${pending.sender_name} (${pending.chat_type}) [ID: ${pending.id}]`);
@@ -546,82 +597,38 @@ export class MultiChannelQueue {
     try {
       // 2. Send to Yui's inner cognitive reasoning (NeuralInterface), with a hard timeout
       console.log(`[QUEUE_BG_WORKER_THINK] [ID: ${pending.id}] Yui is pondering response for ${pending.sender_name}...`);
-      const reply = await withHardTimeout(
-        NeuralInterface.processNeuralInput(pending.input, pending.sender_name, pending.context_id, pending.chat_type),
+      const res = await withHardTimeout(
+        NeuralInterface.processNeuralInputWithMeta(pending.input, pending.sender_name, pending.context_id, pending.chat_type),
         this.getPipelineTimeoutMs(),
         `[ID: ${pending.id}] Background cognitive pipeline`
       );
+      const reply = res?.text || "";
 
-       if (reply && reply.trim()) {
-         // Output dedup: skip if the same message was delivered within the dedup window
-         const now = Date.now();
-         const dedupHashKey = `${pending.context_id || 'unknown'}::${reply}`;
-         this.recentOutputHashes = this.recentOutputHashes.filter(h => now - h.timestamp < MultiChannelQueue.OUTPUT_DEDUP_WINDOW_MS);
-         const isDuplicateOutput = this.recentOutputHashes.some(h => h.hash === dedupHashKey);
-         if (isDuplicateOutput) {
-           console.log(`[QUEUE_DEDUP_OUTPUT] Duplicate background output for ${pending.sender_name}, skipping delivery.`);
-         } else {
-           this.recentOutputHashes.push({ hash: dedupHashKey, timestamp: now });
-           console.log(`[QUEUE_BG_WORKER_SUCCESS] [ID: ${pending.id}] Thinking complete! Delivering reply to target platform...`);
+      if (res?.alreadyDelivered) {
+        console.log(`[QUEUE_BG_WORKER_SUCCESS] [ID: ${pending.id}] Already delivered directly via speak; marking completed.`);
+        recordTelegramUpdateProcessed(this.db, pending.update_id, pending.chat_id || '', pending.source_message_id || 0);
+        try { this.stmtMarkCompleted.run(pending.id); } catch (e) {}
+      } else if (res?.fallbackTriggered) {
+        console.warn(`[QUEUE_BG_WORKER_FALLBACK] [ID: ${pending.id}] Gateway fallback triggered during background run; marking failed to avoid infinite token-burning retry loop.`);
+        try { this.stmtUpdatePendingFailed.run((pending.attempts || 0) + 1, pending.id); } catch (e) {}
+      } else if (reply && reply.trim()) {
+        console.log(`[QUEUE_BG_WORKER_SUCCESS] [ID: ${pending.id}] Thinking complete! Delivering reply to target platform...`);
+        await this.deliverPlatformReply({
+          reply,
+          contextId: pending.context_id,
+          senderName: pending.sender_name,
+          chatType: pending.chat_type,
+          chatId: pending.chat_id,
+          replyToMessageId: pending.source_message_id,
+          logTag: `QUEUE_BG_WORKER_SEND:${pending.id}`,
+          emitLocalAsInternal: !pending.context_id?.startsWith("tg_"),
+        });
 
-            // 3. Distribute the reply to each platform
-            const dedup = GlobalOutputDeduplicator.getInstance();
-            if (pending.context_id.startsWith("tg_")) {
-              const chatId = pending.chat_id || pending.context_id.split("|")[0].replace("tg_", "");
-              try {
-                if (dedup.isDuplicate(reply, pending.context_id)) {
-                  console.log(`[GLOBAL_DEDUP] Skipping duplicate Telegram reply for ${pending.sender_name} (${pending.context_id}).`);
-                } else {
-                  dedup.markSent(reply, pending.context_id);
-                  const activeTelegramBot = (globalThis as any).activeTelegramBot;
-                  if (activeTelegramBot) {
-                     const delayedReply = reply;
-                     const sendOpts: any = {};
-                     if (pending.source_message_id) {
-                       sendOpts.reply_to_message_id = pending.source_message_id;
-                     }
-                      await Promise.race([
-                        activeTelegramBot.telegram.sendMessage(chatId, delayedReply, Object.keys(sendOpts).length > 0 ? sendOpts : undefined),
-                        new Promise((_, reject) => setTimeout(() => reject(new Error('[TELEGRAM_BG_SEND_TIMEOUT] sendMessage timed out')), 15000))
-                      ]);
-                     console.log(`[QUEUE_BG_WORKER_SEND] [ID: ${pending.id}] Successfully sent reply to Telegram Chat ID: ${chatId}`);
-                  } else {
-                    console.warn(`[QUEUE_BG_WORKER_WARN] [ID: ${pending.id}] Telegram Bot offline when reply ready. Cognitive memory remains saved in database.`);
-                  }
-                }
-
-                 // Broadcast the delayed telegram response to connected web UIs
-                  try {
-                    broadcastToWS({
-                     type: "remote_response_sent",
-                     data: {
-                       reply: reply,
-                       channel: pending.chat_type,
-                       contextId: pending.context_id
-                     }
-                   });
-                 } catch (e) {}
-              } catch (tgErr: any) {
-                console.error(`[QUEUE_BG_WORKER_ERR] [ID: ${pending.id}] Failed to send Telegram response:`, tgErr.message || tgErr);
-              }
-            } else {
-             if (dedup.isDuplicate(reply, pending.context_id)) {
-               console.log(`[GLOBAL_DEDUP] Skipping duplicate local output for ${pending.sender_name} (${pending.context_id}).`);
-             } else {
-               dedup.markSent(reply, pending.context_id);
-               eventBus.emit('OUTPUT_EMITTED', {
-                 response: reply,
-                 isInternal: true
-               });
-                console.log(`[QUEUE_BG_WORKER_SEND] [ID: ${pending.id}] Successfully emitted local response signal via Event Bus.`);
-              }
-            }
-
-            // Crash-recovery: row only marked complete after successful delivery.
-            try { this.stmtMarkCompleted.run(pending.id); } catch (e) {}
-          }
-        } else {
-         throw new Error("Response from the cognitive neural pathway is empty or failed to be formulated");
+        // Crash-recovery: row only marked complete after successful delivery.
+        recordTelegramUpdateProcessed(this.db, pending.update_id, pending.chat_id || '', pending.source_message_id || 0);
+        try { this.stmtMarkCompleted.run(pending.id); } catch (e) {}
+      } else {
+        throw new Error("Response from the cognitive neural pathway is empty or failed to be formulated");
       }
     } catch (err: any) {
       console.error(`[QUEUE_BG_WORKER_FAIL] Attempt failed for [ID: ${pending.id}]:`, err.message || err);
@@ -630,18 +637,14 @@ export class MultiChannelQueue {
       const maxRetries = 5;
       if (isNeuralGatewayMissing || attempts >= maxRetries) {
         try {
-          await withSqliteRetry(`update-failed-${pending.id}`, this.db, () => {
-            this.stmtUpdatePendingFailed.run(attempts, pending.id);
-          });
+          await retryDbOperation(() => this.stmtUpdatePendingFailed.run(attempts, pending.id), `update-failed-${pending.id}`);
           console.warn(`[QUEUE_BG_WORKER_FAILED] [ID: ${pending.id}] ${isNeuralGatewayMissing ? 'Neural Gateway missing. Marked as failed.' : `Max retries (${maxRetries}) reached.`}`);
         } catch (dbErr: any) {
           console.error(`[QUEUE_BG_WORKER_DB_ERR] [ID: ${pending.id}] Failed to update status to failed:`, dbErr.message || dbErr);
         }
       } else {
         try {
-          await withSqliteRetry(`update-retry-${pending.id}`, this.db, () => {
-            this.stmtUpdatePendingRetry.run(attempts, pending.id);
-          });
+          await retryDbOperation(() => this.stmtUpdatePendingRetry.run(attempts, pending.id), `update-retry-${pending.id}`);
           console.warn(`[QUEUE_BG_WORKER_RETRY] [ID: ${pending.id}] Attempt ${attempts}/${maxRetries}. Will retry.`, err.message || err);
         } catch (dbErr: any) {
           console.error(`[QUEUE_BG_WORKER_DB_ERR] [ID: ${pending.id}] Failed to update retry status:`, dbErr.message || dbErr);
@@ -758,6 +761,7 @@ export class MultiChannelQueue {
         emotion: processed.emotion,
         sentiment: processed.sentiment,
         fallbackTriggered: processed.fallbackTriggered === true,
+        alreadyDelivered: processed.alreadyDelivered === true,
       } : undefined;
       
        // Await delivery so Telegram/Discord send completes before the next queue item,
@@ -771,26 +775,17 @@ export class MultiChannelQueue {
           console.warn(`[QUEUE_EXEC] Empty cognitive reply for ${item.senderName} (${item.chatType}).`);
         }
 
-       // Output dedup: skip if the same message was delivered within the dedup window
-       const outputHash = reply ?? "";
-       const dedupHashKey = `${item.contextId || 'unknown'}::${outputHash}`;
-       const now = Date.now();
-       this.recentOutputHashes = this.recentOutputHashes.filter(h => now - h.timestamp < MultiChannelQueue.OUTPUT_DEDUP_WINDOW_MS);
-       const isDuplicateOutput = this.recentOutputHashes.some(h => h.hash === dedupHashKey);
-       if (isDuplicateOutput) {
-         console.log(`[QUEUE_DEDUP_OUTPUT] Duplicate output detected for ${item.senderName}, skipping delivery.`);
-       } else {
-         this.recentOutputHashes.push({ hash: dedupHashKey, timestamp: now });
-       }
-
         if (this.holdOutgoing) {
           console.log(`[QUEUE_HOLD] Holding outgoing reply to ${item.senderName}.`);
-        } else if (!isDuplicateOutput) {
+        } else {
           const dedup = GlobalOutputDeduplicator.getInstance();
-          if (dedup.isDuplicate(reply ?? "", item.contextId)) {
+          if (replyMeta?.alreadyDelivered || dedup.isDuplicate(reply ?? "", item.contextId)) {
             console.log(`[GLOBAL_DEDUP] Skipping duplicate main queue output for ${item.senderName} (${item.contextId}).`);
-            // The reply was already sent directly (e.g. via tool speak) before the pipeline finished.
-            // Still trigger the emotional reaction on the user's message via eventBus (listened by the channel layer).
+            // Notify the channel callback with alreadyDelivered=true so Telegram still records update_id
+            // and applies reactions/last_seen without re-sending the message text.
+            try {
+              await Promise.resolve(item.onReply(reply ?? "", { ...replyMeta, alreadyDelivered: true }));
+            } catch (_) {}
             try {
               eventBus.emit('TELEGRAM_REACTION', {
                 contextId: item.contextId,
@@ -817,16 +812,26 @@ export class MultiChannelQueue {
         // Crash-recovery: a new row is considered complete ONLY AFTER successful delivery. If the daemon dies
         // mid-pipeline (row still 'processing'), it will be reclaimed by TTL on restart.
         if (item.pendingId && this.db) {
-          try { this.stmtMarkCompleted.run(item.pendingId); } catch (e) {}
+          try {
+            if (replyMeta?.fallbackTriggered) {
+              this.stmtUpdatePendingFailed.run((item.attempts || 0) + 1, item.pendingId);
+            } else {
+              this.stmtMarkCompleted.run(item.pendingId);
+            }
+          } catch (e) {}
         }
 
     } catch (err: any) {
       console.error(`[QUEUE_ERROR] Failed to process message in cognitive queue:`, err);
+      const errMsg = String(err?.message || err || '');
+      const isNonRetriableAbort =
+        errMsg.includes('Neural Gateway is missing') ||
+        errMsg.includes('TASK_SUSPENDED') ||
+        errMsg.includes('COGNITIVE_LOOP_ABORTED');
       const attempts = (item.attempts || 0) + 1;
       item.attempts = attempts;
       const maxRetries = 3;
-      const isNeuralGatewayMissing = err.message && err.message.includes('Neural Gateway is missing');
-      if (!isNeuralGatewayMissing && attempts < maxRetries) {
+      if (!isNonRetriableAbort && attempts < maxRetries) {
         const delay = 1000 * attempts;
         console.warn(`[QUEUE_RETRY] Retrying message from ${item.senderName} (${item.chatType}) - Attempt ${attempts}/${maxRetries} in ${delay}ms...`);
         setTimeout(() => {
@@ -834,22 +839,22 @@ export class MultiChannelQueue {
           this.processNext();
         }, delay);
       } else {
-          console.error(`[QUEUE_MAX_RETRY_EXCEEDED] Retry limit exceeded (${maxRetries}) for ${item.senderName}. Marking as failed in pending queue.`);
+          console.error(`[QUEUE_MAX_RETRY_EXCEEDED] ${isNonRetriableAbort ? 'Non-retriable error' : `Retry limit exceeded (${maxRetries})`} for ${item.senderName}. Marking as failed in pending queue.`);
 
           if (this.db) {
             try {
-              await withSqliteRetry(`update-failed-${item.pendingId || Date.now()}`, this.db, () => {
+              await retryDbOperation(() => {
                 if (item.pendingId) {
-                  this.stmtUpdatePendingFailed.run(maxRetries, item.pendingId);
+                  this.stmtUpdatePendingFailed.run(attempts, item.pendingId);
                 } else {
                   const id = "pending_" + genId(9);
                   const stmt = this.stmtInsertPendingFailed;
-                  stmt.run(id, item.input, item.senderName, item.contextId, item.chatType, item.timestamp, maxRetries);
+                  stmt.run(id, item.input, item.senderName, item.contextId, item.chatType, item.timestamp, attempts);
                 }
-                if (!this.holdOutgoing) {
+                if (!this.holdOutgoing && !errMsg.includes('TASK_SUSPENDED') && !errMsg.includes('COGNITIVE_LOOP_ABORTED')) {
                   item.onReply("Sorry, your message failed to process after several attempts. Please try again later.");
                 }
-              });
+              }, `update-failed-${item.pendingId || Date.now()}`);
             } catch (dbErr) {
               console.error("[QUEUE_DB_ERROR] Failed to save failed message to database:", dbErr);
               if (item.onError) item.onError(err);
@@ -859,6 +864,9 @@ export class MultiChannelQueue {
           }
         }
      } finally {
+      if (item.pendingId) {
+        this.activeLiveMsgIds.delete(item.pendingId);
+      }
       if (this.processingTimer) {
         clearTimeout(this.processingTimer);
         this.processingTimer = null;
@@ -1093,83 +1101,34 @@ ${recentContext}
 Bring up a real topic from memory if you want, greet her sweetly, or express your longing sincerely without sounding stiff!`;
 
           // Generate a real emotional response through NeuralInterface with isProactive = true
-          const reply = await NeuralInterface.processNeuralInput(
+          const proactiveRes = await NeuralInterface.processNeuralInputWithMeta(
             formattedImpulsePrompt,
             senderName,
             contextId,
             chatType,
             true // isProactive set to true
           );
+          const reply = proactiveRes?.text || "";
 
-          if (reply && reply.trim()) {
+          if (proactiveRes?.alreadyDelivered) {
+            console.log(`[PROACTIVE_ENGINE] Proactive message already delivered directly via speak for ${senderName} (${contextId}).`);
+            try { this.stmtUpdateProactiveLock.run(Date.now()); } catch (lockErr) {}
+          } else if (reply && reply.trim()) {
             console.log(`[PROACTIVE_ENGINE] Yui's surprise message: "${reply}"`);
-
-            // 1. Broadcast ke Web client (Subtitle, Live Overlay & Logs)
-            const replyPayload = {
-              type: "state_update",
-              data: {
-                state: { status: "talking" },
-                activeSubtitle: reply,
-                typedSubtitle: reply,
-                isSubtitleTyping: false,
-                animations: ["TALK", "SMILE"]
-              }
-            };
-
-            const logPayload = {
-              type: "remote_response_sent",
-              data: {
-                reply: reply,
-                channel: chatType.toLowerCase().includes("telegram") ? "Telegram" : "Live Chat"
-              }
-            };
-
-             try {
-               broadcastToWS(replyPayload);
-              broadcastToWS(logPayload);
-            } catch (wsErr) {
-              console.error("[PROACTIVE_ENGINE_WS] Failed to send WS broadcast:", wsErr);
+            await this.deliverPlatformReply({
+              reply,
+              contextId,
+              senderName,
+              chatType: chatType.toLowerCase().includes("telegram") ? "Telegram" : "Live Chat",
+              logTag: 'PROACTIVE_ENGINE_TELEGRAM',
+              broadcastStateUpdate: true,
+            });
+            try {
+              this.stmtUpdateProactiveLock.run(Date.now());
+            } catch (lockErr) {
+              console.error("[PROACTIVE_ENGINE_LOCK_ERR] Failed to lock proactive state:", lockErr);
             }
-
-              // Output dedup: skip if the same message was delivered within the dedup window
-              const dedupNow = Date.now();
-              const proactiveDedupHashKey = `${contextId || 'unknown'}::${reply}`;
-              this.recentOutputHashes = this.recentOutputHashes.filter(h => dedupNow - h.timestamp < MultiChannelQueue.OUTPUT_DEDUP_WINDOW_MS);
-              const isDuplicateOutput = this.recentOutputHashes.some(h => h.hash === proactiveDedupHashKey);
-              if (!isDuplicateOutput) {
-                this.recentOutputHashes.push({ hash: proactiveDedupHashKey, timestamp: dedupNow });
-
-                const globalDedup = GlobalOutputDeduplicator.getInstance();
-                if (globalDedup.isDuplicate(reply, contextId)) {
-                  console.log(`[GLOBAL_DEDUP] Skipping duplicate proactive output for ${senderName} (${contextId}).`);
-                } else {
-                  globalDedup.markSent(reply, contextId);
-
-                  // 2. Dispatch to the Telegram bot if it originated from Telegram
-                  if (contextId.startsWith("tg_")) {
-                    const chatId = contextId.split("|")[0].replace("tg_", "");
-                    try {
-                       if (activeTelegramBot) {
-                         await Promise.race([
-                           activeTelegramBot.telegram.sendMessage(chatId, reply),
-                           new Promise((_, reject) => setTimeout(() => reject(new Error('[TELEGRAM_BG_SEND_TIMEOUT] sendMessage timed out')), 15000))
-                         ]);
-                         console.log(`[PROACTIVE_ENGINE_TELEGRAM] Successfully sent proactive message to Telegram Chat: ${chatId}`);
-                      }
-                    } catch (tgErr: any) {
-                      console.error("[PROACTIVE_ENGINE_TELEGRAM_ERR] Failed to send to Telegram:", tgErr.message);
-                    }
-                  }
-                }
-              }
-
-              // Lock proactive for this idle session after successful send
-              try {
-                this.stmtUpdateProactiveLock.run(dedupNow);
-              } catch (lockErr) {
-                console.error("[PROACTIVE_ENGINE_LOCK_ERR] Failed to lock proactive state:", lockErr);
-              }
-            }
+          }
         }
       }
     } catch (e: any) {
@@ -1219,8 +1178,8 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
     }, this.getProcessingTimeoutMs());
 
     try {
-      const reply = await withHardTimeout(
-        NeuralInterface.processNeuralInput(
+      const resumeRes = await withHardTimeout(
+        NeuralInterface.processNeuralInputWithMeta(
           task.originalPrompt,
           task.userName || 'user',
           task.contextId || 'web_default',
@@ -1231,77 +1190,22 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
         this.getPipelineTimeoutMs(),
         `[QUEUE_RESUME] Task ${task.taskId}`
       );
+      const reply = resumeRes?.text || "";
 
-        if (reply && reply.trim()) {
-          // Output dedup: skip if the same message was delivered within the dedup window
-          const dedupNow = Date.now();
-          const resumeDedupHashKey = `${task.contextId || 'unknown'}::${reply}`;
-          this.recentOutputHashes = this.recentOutputHashes.filter(h => dedupNow - h.timestamp < MultiChannelQueue.OUTPUT_DEDUP_WINDOW_MS);
-          const isDuplicateOutput = this.recentOutputHashes.some(h => h.hash === resumeDedupHashKey);
-          if (isDuplicateOutput) {
-            console.log(`[QUEUE_DEDUP_OUTPUT] Duplicate resumed output for task ${task.taskId}, skipping delivery.`);
-          } else {
-            this.recentOutputHashes.push({ hash: resumeDedupHashKey, timestamp: dedupNow });
-            console.log(`[QUEUE_RESUME_SUCCESS] [TaskID: ${task.taskId}] Task resumed and completed. Reply: ${reply}`);
-            
-            // Mark as completed
-            CognitiveScheduler.completeTask(task.taskId);
-
-            // Dispatch the reply to the original channel!
-            const contextId = task.contextId || 'web_default';
-            const chatType = task.chatType || 'web';
-            const globalDedup = GlobalOutputDeduplicator.getInstance();
-
-            if (contextId.startsWith("tg_")) {
-              const chatId = contextId.split("|")[0].replace("tg_", "");
-              try {
-                if (globalDedup.isDuplicate(reply, contextId)) {
-                  console.log(`[GLOBAL_DEDUP] Skipping duplicate resumed Telegram reply for task ${task.taskId}.`);
-                } else {
-                  globalDedup.markSent(reply, contextId);
-                  const activeTelegramBot = (globalThis as any).activeTelegramBot;
-                  if (activeTelegramBot) {
-                    await Promise.race([
-                      activeTelegramBot.telegram.sendMessage(chatId, reply),
-                      new Promise((_, reject) => setTimeout(() => reject(new Error('[TELEGRAM_BG_SEND_TIMEOUT] sendMessage timed out')), 15000))
-                    ]);
-                    console.log(`[QUEUE_RESUME_SEND] Sent Telegram message to chat ${chatId}`);
-                  }
-                }
-              } catch (tgErr: any) {
-                console.error(`[QUEUE_RESUME_ERR] Failed to send Telegram message:`, tgErr.message);
-              }
-            } else {
-              if (globalDedup.isDuplicate(reply, contextId)) {
-                console.log(`[GLOBAL_DEDUP] Skipping duplicate resumed local output for task ${task.taskId}.`);
-              } else {
-                globalDedup.markSent(reply, contextId);
-                eventBus.emit('OUTPUT_EMITTED', { response: reply });
-              }
-            }
-
-            // Broadcast to Web socket/SSE
-            try {
-              broadcastToWS({
-                type: "state_update",
-                data: {
-                  state: { status: "talking" },
-                  activeSubtitle: reply,
-                  typedSubtitle: reply,
-                  isSubtitleTyping: false,
-                  animations: ["TALK", "SMILE"]
-                }
-              });
-              broadcastToWS({
-                type: "remote_response_sent",
-                data: {
-                  reply: reply,
-                  channel: chatType,
-                  contextId
-                }
-              });
-            } catch (wsErr) {}
-          }
+        if (resumeRes?.alreadyDelivered) {
+          console.log(`[QUEUE_RESUME_SUCCESS] [TaskID: ${task.taskId}] Resumed reply already delivered directly via speak.`);
+          CognitiveScheduler.completeTask(task.taskId);
+        } else if (reply && reply.trim()) {
+          console.log(`[QUEUE_RESUME_SUCCESS] [TaskID: ${task.taskId}] Task resumed and completed. Reply: ${reply}`);
+          CognitiveScheduler.completeTask(task.taskId);
+          await this.deliverPlatformReply({
+            reply,
+            contextId: task.contextId || 'web_default',
+            senderName: task.userName || 'user',
+            chatType: task.chatType || 'web',
+            logTag: `QUEUE_RESUME_SEND:${task.taskId}`,
+            broadcastStateUpdate: true,
+          });
         }
     } catch (err: any) {
       console.error(`[QUEUE_RESUME_FAIL] Failed to process resumed task ${task.taskId}:`, err.message || err);

@@ -6,7 +6,13 @@ import fs from "fs/promises";
 import path from "path";
 import { Kernel } from "../kernel/core.js";
 import { MultiChannelQueue } from "../kernel/MultiChannelQueue.js";
-import { getDb, deduplicateAndMergeIdentities, retryDbOperation } from "../database.js";
+import {
+  getDb,
+  deduplicateAndMergeIdentities,
+  retryDbOperation,
+  isTelegramUpdateProcessed as isTelegramUpdateProcessedDb,
+  recordTelegramUpdateProcessed as recordTelegramUpdateProcessedDb
+} from "../database.js";
 import { getDynamicSandboxRoot, broadcastToWS } from "./apiRouter.js";
 import { GlobalOutputDeduplicator } from "../kernel/GlobalOutputDeduplicator.js";
 import { extractChannelFileAttachments } from "./channelFileAttachment.js";
@@ -71,23 +77,11 @@ function scheduleCleanup(bot: any, ctx: any, sent: any, hasKeyboard: boolean) {
 // update_id already fully processed is recorded in the telegram_update_ids table
 // so it isn't processed/replied twice after restart.
 function isTelegramUpdateProcessed(updateId: number | undefined): boolean {
-  if (!updateId || !db) return false;
-  try {
-    const row = db.prepare("SELECT 1 FROM telegram_update_ids WHERE update_id = ?").get(updateId);
-    return !!row;
-  } catch (e) {
-    return false;
-  }
+  return isTelegramUpdateProcessedDb(db, updateId);
 }
 
 function recordTelegramUpdateProcessed(updateId: number | undefined, chatId: number | string, messageId: number): void {
-  if (!updateId || !db) return;
-  try {
-    db.prepare("INSERT OR IGNORE INTO telegram_update_ids (update_id, processed_at, chat_id, message_id) VALUES (?, ?, ?, ?)")
-      .run(updateId, Date.now(), chatId, messageId);
-  } catch (e: any) {
-    console.warn("[TELEGRAM_DEDUP] Failed to record processed update:", e.message || e);
-  }
+  recordTelegramUpdateProcessedDb(db, updateId, chatId, messageId);
 }
 
 // --- Telegram Bot Daemon ---
@@ -516,6 +510,38 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
     scheduleCleanup(activeTelegramBot, ctx, sent, false);
   });
 
+  const enqueueTelegramRetry = (ctx: any, cached: any, label: string) => {
+    MultiChannelQueue.getInstance().addMessage(
+      cached.input,
+      cached.senderName,
+      cached.contextId,
+      cached.chatType,
+      async (retryResponse, retryMeta) => {
+        if (retryMeta?.alreadyDelivered || !retryResponse || !String(retryResponse).trim()) return;
+        try {
+          const retryReplyOpts: any = { reply_to_message_id: cached.sourceMessageId };
+          if (retryMeta?.fallbackTriggered) {
+            retryReplyOpts.reply_markup = {
+              inline_keyboard: [[{ text: "🔄 Retry", callback_data: `yui_retry:${cached.contextId}` }]]
+            };
+            rememberFallbackRetry(cached.contextId, cached);
+          }
+          const sentMsg = await ctx.telegram.sendMessage(cached.chatId, String(retryResponse), retryReplyOpts);
+          if (sentMsg?.message_id) {
+            recordOutboundMessage(sentMsg.message_id, cached.contextId, cached.chatType, String(retryResponse));
+          }
+          console.log(`[TELEGRAM_RETRY] ${label} reply delivered to ${cached.senderName} (${cached.contextId}).`);
+        } catch (retrySendErr: any) {
+          console.error(`[TELEGRAM_RETRY_ERR] ${label} delivery failed:`, retrySendErr?.message || retrySendErr);
+        }
+      },
+      async (retryErr: any) => {
+        console.error(`[TELEGRAM_RETRY_ERR] ${label} processing failed:`, retryErr?.message || retryErr);
+      },
+      { chatId: String(cached.chatId), sourceMessageId: cached.sourceMessageId }
+    );
+  };
+
   // ── SECRET COMMAND: /retry ──────────────────────────────────────────────
   // Hidden on purpose — it is NOT part of any common command list / help menu.
   // When called manually, it re-runs the ENTIRE previous process (same last
@@ -535,35 +561,7 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
     maybeDeleteUserCommand(ctx);
     const sent = await ctx.reply("🔄 Retrying your previous message...");
     scheduleCleanup(activeTelegramBot, ctx, sent, false);
-    MultiChannelQueue.getInstance().addMessage(
-      cached.input,
-      cached.senderName,
-      cached.contextId,
-      cached.chatType,
-      async (retryResponse, retryMeta) => {
-        if (!retryResponse || !String(retryResponse).trim()) return;
-        try {
-          const retryReplyOpts: any = { reply_to_message_id: cached.sourceMessageId };
-          if (retryMeta?.fallbackTriggered) {
-            retryReplyOpts.reply_markup = {
-              inline_keyboard: [[{ text: "🔄 Retry", callback_data: `yui_retry:${cached.contextId}` }]]
-            };
-            rememberFallbackRetry(cached.contextId, cached);
-          }
-          const sentMsg = await ctx.telegram.sendMessage(cached.chatId, String(retryResponse), retryReplyOpts);
-          if (sentMsg?.message_id) {
-            recordOutboundMessage(sentMsg.message_id, cached.contextId, cached.chatType, String(retryResponse));
-          }
-          console.log(`[TELEGRAM_RETRY] Manual /retry reply delivered to ${cached.senderName} (${cached.contextId}).`);
-        } catch (retrySendErr: any) {
-          console.error(`[TELEGRAM_RETRY_ERR] Manual /retry delivery failed:`, retrySendErr?.message || retrySendErr);
-        }
-      },
-      async (retryErr: any) => {
-        console.error(`[TELEGRAM_RETRY_ERR] Manual /retry processing failed:`, retryErr?.message || retryErr);
-      },
-      { chatId: String(cached.chatId), sourceMessageId: cached.sourceMessageId }
-    );
+    enqueueTelegramRetry(ctx, cached, 'Manual /retry');
   });
 
   bot.on("message", async (ctx) => {
@@ -828,7 +826,13 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
          contextId,
          chatType,
            async (response, meta) => {
-            if (response && String(response).trim()) {
+            if (meta?.alreadyDelivered) {
+              recordTelegramUpdateProcessed(tgUpdateId, ctx.chat.id, ctx.message.message_id);
+              if (currentSettings['telegram_bridge']?.autoAcknowledge !== false) {
+                void trySetTelegramReaction(ctx.chat.id, ctx.message.message_id, emojiForReplyMeta(meta, currentSettings), ctx.telegram);
+              }
+              console.log(`[TELEGRAM_DELIVERY] Reply already delivered directly (speak/dedup) for ${senderName} (${contextId}); update_id=${tgUpdateId ?? 'none'} recorded.`);
+            } else if (response && String(response).trim()) {
               // NOTE: dedup against GlobalOutputDeduplicator is already run by
               // MultiChannelQueue right before calling this callback. A re-check here
               // is ALWAYS true because the queue already marked the same content
@@ -896,7 +900,12 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
                });
              } catch (_) {}
            } else {
-             console.warn(`[TELEGRAM_DELIVERY] Empty response for ${senderName} (${contextId}) — nothing to send.`);
+             if (meta?.fallbackTriggered) {
+               recordTelegramUpdateProcessed(tgUpdateId, ctx.chat.id, ctx.message.message_id);
+               console.warn(`[TELEGRAM_DELIVERY] Gateway fallback triggered with empty response for ${senderName} (${contextId}); recorded update_id=${tgUpdateId ?? 'none'} to prevent replay loop.`);
+             } else {
+               console.warn(`[TELEGRAM_DELIVERY] Empty response for ${senderName} (${contextId}) — nothing to send.`);
+             }
            }
           // Update last seen (use UPSERT to preserve pairing context mapping from being overwritten to NULL on incoming messages)
           try {
@@ -1029,30 +1038,7 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
         }
         fallbackRetryCache.delete(retryContextId);
         try { await ctx.editMessageText('🔄 Retrying your previous message...', { reply_markup: undefined }); } catch (_) {}
-        MultiChannelQueue.getInstance().addMessage(
-          cached.input,
-          cached.senderName,
-          cached.contextId,
-          cached.chatType,
-          async (retryResponse, retryMeta) => {
-            if (!retryResponse || !String(retryResponse).trim()) return;
-            try {
-              const retryReplyOpts: any = { reply_to_message_id: cached.sourceMessageId };
-              if (retryMeta?.fallbackTriggered) {
-                retryReplyOpts.reply_markup = {
-                  inline_keyboard: [[{ text: "🔄 Retry", callback_data: `yui_retry:${cached.contextId}` }]]
-                };
-                rememberFallbackRetry(cached.contextId, cached);
-              }
-              await ctx.telegram.sendMessage(cached.chatId, String(retryResponse), retryReplyOpts);
-              console.log(`[TELEGRAM_RETRY] Manual retry reply delivered to ${cached.senderName} (${cached.contextId}).`);
-            } catch (retrySendErr: any) {
-              console.error(`[TELEGRAM_RETRY_ERR] Manual retry delivery failed:`, retrySendErr?.message || retrySendErr);
-            }
-          },
-          undefined,
-          { chatId: String(cached.chatId), sourceMessageId: cached.sourceMessageId }
-        );
+        enqueueTelegramRetry(ctx, cached, 'Manual retry');
         return;
       }
       if (!data || !data.startsWith('qt:')) return;

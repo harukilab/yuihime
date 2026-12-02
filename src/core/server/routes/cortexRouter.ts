@@ -842,15 +842,6 @@ export function registerCortexRoutes(app: express.Express, db: any) {
               receiverIdentity.id
             );
           }
-
-          if (result.fallbackTriggered) {
-            console.log(`[YUI_LLM_GATEWAY] Fallback triggered for ${senderName}. Saving to pending_messages...`);
-            const pendingId = "pending_" + genId(9);
-            db.prepare(`
-              INSERT INTO pending_messages (id, input, sender_name, context_id, chat_type, timestamp, attempts, status)
-              VALUES (?, ?, ?, ?, ?, ?, 0, 'pending')
-            `).run(pendingId, input, senderName, finalContextId, finalChatType, Date.now());
-          }
         } catch (saveErr: any) {
           console.error("[YUI_LLM_GATEWAY_SAVE_ERR] Failed to save gateway state updates:", saveErr.message);
         }

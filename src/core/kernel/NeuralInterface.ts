@@ -22,6 +22,7 @@ export interface NeuralReplyResult {
   emotion?: EmotionState;
   sentiment?: number;
   fallbackTriggered?: boolean;
+  alreadyDelivered?: boolean;
 }
 
 export class NeuralInterface {
@@ -575,28 +576,12 @@ export class NeuralInterface {
     const dbAffection = result.queuedIdentityUpdate?.affection !== undefined ? result.queuedIdentityUpdate.affection : updatedRelation.affection;
     const dbReputation = result.queuedIdentityUpdate?.reputation !== undefined ? result.queuedIdentityUpdate.reputation : (updatedRelation.reputation || 50);
 
-    // Soft retries without busy-spin (spin freezes the event loop and delays TG delivery).
+    // Soft retries via centralized retryDbOperation (never throw to avoid blocking reply delivery)
     const runDb = async (label: string, fn: () => void) => {
-      const maxRetries = 4;
-      let lastErr: any = null;
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          fn();
-          return;
-        } catch (err: any) {
-          lastErr = err;
-          const isBusy = err.code === 'SQLITE_BUSY' || err.message?.includes('database is locked') || err.message?.includes('SQLITE_BUSY');
-          if (!isBusy || attempt === maxRetries) {
-            console.warn(`[NEURAL_INTERFACE_SQLITE] ${label} failed after ${attempt} attempt(s):`, err?.message || err);
-            return;
-          }
-          const backoff = 50 * attempt;
-          console.warn(`[NEURAL_INTERFACE_SQLITE_RETRY] SQLite busy on ${label}, retrying in ${backoff}ms (${attempt}/${maxRetries})...`);
-          await new Promise((r) => setTimeout(r, backoff));
-        }
-      }
-      if (lastErr) {
-        console.warn(`[NEURAL_INTERFACE_SQLITE] ${label} gave up:`, lastErr?.message || lastErr);
+      try {
+        await retryDbOperation(fn, label, 4);
+      } catch (err: any) {
+        console.warn(`[NEURAL_INTERFACE_SQLITE] ${label} gave up:`, err?.message || err);
       }
     };
 
@@ -653,35 +638,39 @@ export class NeuralInterface {
       }
     }
 
-    // Always persist the raw user interaction + agent reply as memories,
-    // even when the engine produced tool-call memories (newMemories), so
-    // temporal-proximity recall / continuity always have the exchange.
-    {
+    // Always persist the raw user interaction + agent reply as memories (skip if gateway fallback triggered
+    // so failed attempts do not bloat/duplicate conversation memories on retry).
+    if (!result.fallbackTriggered) {
       if (isProactive) {
         const systemEventMemoryId = genId(9);
         await retryDbOperation(async () => {
           this.db.prepare(`
             INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
             VALUES (?, 'event', ?, 0.2, 'system', ?, ?, '["impulse", "proactive"]', ?)
-          `).run(systemEventMemoryId, `[System event]: Yui felt a longing impulse and initiated contact.`, cleanContextId, Date.now(), updatedSentiment);
+          `).run(systemEventMemoryId, injectCharacterName('[System event]: ${characterName} felt a longing impulse and initiated contact.'), cleanContextId, Date.now(), updatedSentiment);
         }, 'insert-memory-proactive-event');
       } else {
-        const userMemoryId = genId(9);
+        const cleanUserInput = String(input || '').replace(/\[PRE-PROCESS:\s*ENFORCE_JSON_ONLY\]/g, '').trim();
+        if (cleanUserInput) {
+          const userMemoryId = genId(9);
+          await retryDbOperation(async () => {
+            this.db.prepare(`
+              INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
+              VALUES (?, 'interaction', ?, 0.4, ?, ?, ?, '[]', ?)
+            `).run(userMemoryId, cleanUserInput, senderName, cleanContextId, Date.now(), updatedSentiment);
+          }, 'insert-memory-user-interaction');
+        }
+      }
+
+      if (result.response && String(result.response).trim()) {
+        const agentMemoryId = genId(9);
         await retryDbOperation(async () => {
           this.db.prepare(`
             INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-            VALUES (?, 'interaction', ?, 0.4, ?, ?, ?, '[]', ?)
-          `).run(userMemoryId, input, senderName, cleanContextId, Date.now(), updatedSentiment);
-        }, 'insert-memory-user-interaction');
+            VALUES (?, 'interaction', ?, 0.5, 'agent', ?, ?, '[]', ?)
+          `).run(agentMemoryId, result.response, cleanContextId, Date.now() + 10, updatedSentiment);
+        }, 'insert-memory-agent-response');
       }
-
-      const agentMemoryId = genId(9);
-      await retryDbOperation(async () => {
-        this.db.prepare(`
-          INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-          VALUES (?, 'interaction', ?, 0.5, 'agent', ?, ?, '[]', ?)
-        `).run(agentMemoryId, result.response, cleanContextId, Date.now() + 10, updatedSentiment);
-      }, 'insert-memory-agent-response');
     }
 
     // 9. Update identity updates
@@ -730,21 +719,28 @@ export class NeuralInterface {
     }
 
     let responseText = result.response;
+    const handledBySpeak = Boolean((result as any).handledBySpeak);
     if (!responseText || responseText.trim().length < 3) {
       if (result.fallbackTriggered) {
-        console.log(`[NEURAL_INTERFACE] Gateway fallback triggered for ${senderName} (${chatType}) but response is empty. Saving to pending queue.`);
-        try {
-          const pendingId = "pending_" + genId(9);
-          await retryDbOperation(async () => {
-            this.db.prepare(`
-              INSERT INTO pending_messages (id, input, sender_name, context_id, chat_type, timestamp, attempts, status)
-              VALUES (?, ?, ?, ?, ?, ?, 0, 'pending')
-            `).run(pendingId, input, senderName, contextId, chatType, Date.now());
-          }, 'insert-pending-message');
-        } catch (dbErr: any) {
-          console.error("[NEURAL_INTERFACE_FALLBACK_ERR] Failed to save fallback message to database:", dbErr.message);
-        }
-        return null;
+        console.log(`[NEURAL_INTERFACE] Gateway fallback triggered for ${senderName} (${chatType}) with empty response; returning without extra thinkSimple or duplicate pending insert.`);
+        return {
+          text: '',
+          mood: updatedMood,
+          emotion: updatedEmotion,
+          sentiment: updatedSentiment,
+          fallbackTriggered: true,
+        };
+      }
+      if (handledBySpeak) {
+        console.log(`[NEURAL_INTERFACE] Speak/final_answer already handled delivery for ${senderName} (${chatType}); skipping redundant fallback thinkSimple.`);
+        return {
+          text: responseText || '',
+          mood: updatedMood,
+          emotion: updatedEmotion,
+          sentiment: updatedSentiment,
+          fallbackTriggered: false,
+          alreadyDelivered: true,
+        };
       }
       console.warn(`[NEURAL_INTERFACE] Empty/short response from cortex for ${senderName} (${chatType}). Generating fallback.`);
       try {
@@ -769,127 +765,24 @@ export class NeuralInterface {
         });
       }, 30000);
 
-      // Defer non-critical synchronous DB writes so response delivery isn't blocked.
-      // These operations (identity updates, memory inserts, profile writes) are
-      // persistence bookkeeping and don't need to complete before the user sees the reply.
-      queueMicrotask(async () => {
-        try {
-          await retryDbOperation(async () => {
-            this.db.prepare("UPDATE identities SET trust = ?, affection = ?, reputation = ?, lastInteraction = ? WHERE id = ?")
-              .run(dbTrust, dbAffection, dbReputation, Date.now(), receiverIdentity.id);
-          }, 'deferred-update-identity');
-
-          await retryDbOperation(async () => {
-            this.db.prepare("UPDATE agent_state SET mood = ?, emotion = ?, relation = ?, systemHealth = ?, activePersonaId = ?, currentPlan = ? WHERE id = 1")
-              .run(JSON.stringify(updatedMood), JSON.stringify(updatedEmotion), JSON.stringify(updatedRelation), JSON.stringify(state.systemHealth), state.activePersonaId || 'auto', result.updatedPlan ? JSON.stringify(result.updatedPlan) : (state.currentPlan ? JSON.stringify(state.currentPlan) : null));
-          }, 'deferred-update-agent-state');
-
-          if (result.newMemories && result.newMemories.length > 0) {
-            for (const m of result.newMemories) {
-              await retryDbOperation(async () => {
-                const exists = this.db.prepare("SELECT 1 FROM memories WHERE id = ?").get(m.id);
-                if (!exists) {
-                  this.db.prepare(`
-                    INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                  `).run(
-                    m.id || genId(9),
-                    m.type || 'interaction',
-                    m.content,
-                    m.importance || 0.4,
-                    m.speaker || 'agent',
-                    cleanContextId,
-                    m.timestamp || Date.now(),
-                    m.tags ? JSON.stringify(m.tags) : '[]',
-                    updatedSentiment
-                  );
-                }
-              }, 'deferred-insert-memory');
-            }
-          } else if (isProactive) {
-            const systemEventMemoryId = genId(9);
-            await retryDbOperation(async () => {
-              this.db.prepare(`
-                INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-                VALUES (?, 'event', ?, 0.2, 'system', ?, ?, '["impulse", "proactive"]', ?)
-          `).run(systemEventMemoryId, `[System event]: ${injectCharacterName('${characterName}')} felt a longing impulse and initiated contact.`, cleanContextId, Date.now(), updatedSentiment);
-            }, 'deferred-insert-proactive-event');
-          } else {
-            const userMemoryId = genId(9);
-            await retryDbOperation(async () => {
-              this.db.prepare(`
-                INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-                VALUES (?, 'interaction', ?, 0.4, ?, ?, ?, '[]', ?)
-              `).run(userMemoryId, input, senderName, cleanContextId, Date.now(), updatedSentiment);
-            }, 'deferred-insert-user-memory');
-
-            const agentMemoryId = genId(9);
-            await retryDbOperation(async () => {
-              this.db.prepare(`
-                INSERT INTO memories (id, type, content, importance, speaker, context, timestamp, tags, sentiment)
-                VALUES (?, 'interaction', ?, 0.5, 'agent', ?, ?, '[]', ?)
-              `).run(agentMemoryId, result.response, cleanContextId, Date.now() + 10, updatedSentiment);
-            }, 'deferred-insert-agent-memory');
-          }
-
-          if (result.viewerProfileUpdate || result.perceivedNameUpdate || result.linkedAccountUpdate) {
-            let currentHabits = receiverIdentity.habits || [];
-            let currentFacts = receiverIdentity.importantFacts || [];
-            let currentLinks = receiverIdentity.linkedAccounts || [];
-
-            if (result.viewerProfileUpdate?.habits) {
-              currentHabits = [...new Set([...currentHabits, ...result.viewerProfileUpdate.habits])].slice(-10);
-            }
-            if (result.viewerProfileUpdate?.importantFacts) {
-              currentFacts = [...new Set([...currentFacts, ...result.viewerProfileUpdate.importantFacts])];
-            }
-            if (result.linkedAccountUpdate) {
-              if (Array.isArray(result.linkedAccountUpdate)) {
-                currentLinks = [...new Set([...currentLinks, ...result.linkedAccountUpdate])];
-              } else {
-                currentLinks = [...new Set([...currentLinks, result.linkedAccountUpdate])];
-              }
-            }
-
-            await retryDbOperation(async () => {
-              this.db.prepare(`
-                UPDATE identities SET 
-                  perceivedName = ?, 
-                  realName = ?, 
-                  habits = ?, 
-                  importantFacts = ?, 
-                  linkedAccounts = ?,
-                  lastInteraction = ?
-                WHERE id = ?
-              `).run(
-                result.perceivedNameUpdate || receiverIdentity.perceivedName,
-                result.viewerProfileUpdate?.realName ||
-                  (result.perceivedNameUpdate && (!receiverIdentity.realName || receiverIdentity.realName === 'Belum diisikan' || receiverIdentity.realName === senderName)
-                    ? result.perceivedNameUpdate
-                    : receiverIdentity.realName) || senderName,
-                JSON.stringify(currentHabits),
-                JSON.stringify(currentFacts),
-                JSON.stringify(currentLinks),
-                Date.now(),
-                receiverIdentity.id
-              );
-            }, 'deferred-update-identity-profile');
-          }
-        } catch (dbErr: any) {
-          console.warn("[NEURAL_INTERFACE_DEFERRED_DB] background DB write failed:", dbErr?.message || dbErr);
-        }
-      });
-
       return {
         text: responseText,
         mood: updatedMood,
         emotion: updatedEmotion,
         sentiment: updatedSentiment,
         fallbackTriggered: result.fallbackTriggered === true,
+        alreadyDelivered: handledBySpeak,
       };
     }
 
-    return null;
+    return {
+      text: responseText || '',
+      mood: updatedMood,
+      emotion: updatedEmotion,
+      sentiment: updatedSentiment,
+      fallbackTriggered: result.fallbackTriggered === true,
+      alreadyDelivered: handledBySpeak,
+    };
   }
 
   /**
