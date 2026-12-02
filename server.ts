@@ -201,8 +201,6 @@ import { StorageServer } from "./shared/drivers/storageServer.js";
 
 import { initializeCortexModules } from "./src/core/RegistryInitializer.js";
 import { initializeBot, getActiveTelegramBot, activeTelegramBot as yuihimeActiveTelegramBot } from "./src/core/server/telegram.js";
-import { initializeDiscord, activeDiscordClient as yuihimeActiveDiscordClient } from "./src/core/server/discord.js";
-import { initializeTwitter, activeTwitterInterval as yuihimeActiveTwitterInterval } from "./src/core/server/twitter.js";
 import { initializeMCP } from "./src/core/server/mcp.js";
 import { startRepl } from "./src/bin/terminal.js";
 import { startSettingsTUI } from "./src/core/server/settingsTUI.js";
@@ -403,8 +401,6 @@ async function bootstrap() {
   await startServer();
 
   initializeBot(db).catch(() => {});
-  initializeDiscord(db).catch(() => {});
-  initializeTwitter(db).catch(() => {});
   initializeMCP().catch(() => {});
 }
 
@@ -600,11 +596,9 @@ async function startServer() {
   app.post("/api/telegram/recreate", async (req, res) => {
     try {
       const dropPending = req.body.dropPending === true || req.query.dropPending === "true";
-      console.log(`[SERVER] Forced re-initialization of Telegram, Discord and Twitter Bots requested (dropPending: ${dropPending})...`);
+      console.log(`[SERVER] Forced re-initialization of Telegram Bot requested (dropPending: ${dropPending})...`);
       
       await initializeBot(db, true, dropPending);
-      await initializeDiscord(db, true);
-      await initializeTwitter(db, true);
       
       const bot = getActiveTelegramBot();
       if (!bot) {
@@ -978,8 +972,6 @@ app.use("/models", express.static(modelsDir));
 
   // Start Bot after server is listening and initialize modules
   initializeBot(db).catch(() => {});
-  initializeDiscord(db).catch(() => {});
-  initializeTwitter(db).catch(() => {});
   initializeMCP().catch(() => {});
 }
 
@@ -1082,22 +1074,6 @@ async function gracefulShutdown(sig: string) {
     }
   } catch (e: any) {
     log(`[SYSTEM] Telegram shutdown warning: ${e.message || e}`);
-  }
-  try {
-    if (yuihimeActiveDiscordClient) {
-      log('[SYSTEM] Destroying Discord client...');
-      yuihimeActiveDiscordClient.destroy();
-    }
-  } catch (e: any) {
-    log(`[SYSTEM] Discord shutdown warning: ${e.message || e}`);
-  }
-  try {
-    if (yuihimeActiveTwitterInterval) {
-      log('[SYSTEM] Clearing Twitter polling interval...');
-      clearInterval(yuihimeActiveTwitterInterval);
-    }
-  } catch (e: any) {
-    log(`[SYSTEM] Twitter shutdown warning: ${e.message || e}`);
   }
   if (__globalWss) {
     log('[SYSTEM] Closing WebSocket server...');

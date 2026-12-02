@@ -32,7 +32,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
   // Import form inputs
   const [customModelUrlInput, setCustomModelUrlInput] = React.useState('');
   const [customModelNameInput, setCustomModelNameInput] = React.useState('');
-  const [customModelTypeInput, setCustomModelTypeInput] = React.useState<'Live2D' | 'VRM'>('Live2D');
+  const [customModelTypeInput] = React.useState<'Live2D'>('Live2D');
 
   // ZIP Import State variables
   const [importMethod, setImportMethod] = React.useState<'zip' | 'url'>('zip');
@@ -149,8 +149,8 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
     <div className="space-y-6 bg-[#0e0e14]/55 border border-white/5 p-6 rounded-2xl">
       {/* Top Info Box */}
       <div className="p-4 bg-teal-500/10 border border-teal-500/20 text-teal-400 rounded-2xl text-[11px] leading-relaxed font-sans">
-        <p className="font-bold uppercase tracking-wider mb-1 font-mono text-[9px]">Platform Support Manifest</p>
-        We support multi-axial 2D Live2D models (.zip packs) and 3D VRM models (.vrm files) synchronously inside the web engine runtime.
+        <p className="font-bold uppercase tracking-wider mb-1 font-mono text-[9px]">Live2D Model Runtime</p>
+        Supports Live2D models (.zip packs or .model3.json URLs) inside the web stage.
       </div>
 
       {/* Model Selector Trigger Button */}
@@ -377,7 +377,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                                   <p className="text-xs font-bold text-zinc-300">Drag & drop your model ZIP pack here</p>
                                   <p className="text-[10px] text-zinc-500">or click to browse local computer</p>
                                 </div>
-                                <p className="text-[9px] text-zinc-600 font-mono uppercase tracking-wide">Supports Live2D (Cubism 2/3/4) & 3D VRM bundles</p>
+                                <p className="text-[9px] text-zinc-600 font-mono uppercase tracking-wide">Supports Live2D (Cubism 2/3/4) ZIP packs</p>
                               </div>
                             )}
                           </div>
@@ -385,22 +385,8 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                       ) : (
                         /* Remote URL Input Form Fields */
                         <div className="space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div className="space-y-1">
-                              <label className="text-[9px] uppercase tracking-wider text-zinc-400 font-mono">Model Type</label>
-                              <select
-                                value={customModelTypeInput}
-                                onChange={(e) => setCustomModelTypeInput(e.target.value as any)}
-                                className="w-full text-xs bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-cyan-400 transition-colors font-sans cursor-pointer"
-                              >
-                                <option value="Live2D">Live2D Cubism (.model3.json)</option>
-                                <option value="VRM">3D Avatar (.vrm file)</option>
-                              </select>
-                            </div>
-                          </div>
-
                           <div className="space-y-1">
-                            <label className="text-[9px] uppercase tracking-wider text-zinc-400 font-mono">Model Config Manifest or File URL</label>
+                            <label className="text-[9px] uppercase tracking-wider text-zinc-400 font-mono">Live2D Manifest URL (.model3.json)</label>
                             <input 
                               type="text"
                               required
@@ -441,7 +427,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                               handleZipUpload();
                             } else {
                               if (!customModelUrlInput) {
-                                setUploadError("Please provide the model configuration URL (.json / .vrm)");
+                                setUploadError("Please provide the Live2D model configuration URL (.model3.json)");
                                 return;
                               }
                               const cleanUrl = customModelUrlInput.trim();
@@ -453,9 +439,7 @@ export const ModelsTab: React.FC<ModelsTabProps> = ({
                                 name: cleanName,
                                 type: cleanType,
                                 url: cleanUrl,
-                                imageUrl: cleanType === 'VRM' 
-                                  ? 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=300&auto=format&fit=crop'
-                                  : 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=300&auto=format&fit=crop',
+                                imageUrl: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=300&auto=format&fit=crop',
                                 desc: `User imported ${cleanType} model located at ${cleanUrl}.`
                               };
 

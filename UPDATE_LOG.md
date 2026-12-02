@@ -1,6 +1,13 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.391] - 2026-12-02
+### Refactor: Penyederhanaan arsitektur ke fitur inti YuiHime (Web + Telegram + Live2D + Cron + Logs)
+- Membuang fitur berat & tidak terpakai pada UI dan backend: VRM/Three.js, webcam MediaPipe tracking, mode Stream/OBS overlay beserta simulator alert/chat, bridge Discord & Twitter, script Otome, modul simulator AGI/LifeSimulation, serta visualisasi matrix/graph (`d3`/`recharts`).
+- Menyederhanakan Settings (`ModularSettings.tsx`) menjadi panel inti: Providers (Chat & Speech TTS), Persona, Modules & Telegram, Live2D & Scenes, Memory (Identities, Archives, Dreams), Cron, System Logs, System & Backup, Data Control, dan Backup.
+- Membersihkan `server.ts`, `systemRouter.ts`, `RegistryInitializer.ts`, `messaging_integration.ts`, serta dependensi berat di `package.json`.
+
+
 ## [4.390] - 2026-08-15
 ### Fix: Remove memory-consolidation cron; fix HH:MM schedule parsing
 - Remove memory-consolidation cron: auto-seed at install (seedDefaultCronTask), existing DB task, SYSTEM_CRON_IDS handling, apiRouter override, and database.ts exclusion. Remaining system cron: heartbeat.

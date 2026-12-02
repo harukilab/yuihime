@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Camera, CameraOff, RefreshCw } from 'lucide-react';
 import { MoodState, EmotionState, UserRelation } from '@shared/include/types';
 import { SpeechService } from '@web/core/speech';
 import { Live2DAvatar } from './avatar/Live2DAvatar';
-import { VrmAvatar } from './avatar/VrmAvatar';
 import { eventBus } from '@shared/core/kernel/event-bus';
 
 interface VTuberAvatarProps {
@@ -94,8 +92,6 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
   const [activeAnimations, setActiveAnimations] = useState<string[]>([]);
   const lastTriggerTimesRef = useRef<Record<string, number>>({});
 
-  const isVrm = modelUrl.toLowerCase().includes('.vrm') || modelUrl.toLowerCase().includes('vrm');
-
   // Synchronize animations prop
   useEffect(() => {
     setActiveAnimations(animations);
@@ -179,33 +175,6 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
     }
   }, [mood, emotion, relation]);
 
-  // Webcam Tracking States
-  const [webcamTrackingActive, setWebcamTrackingActive] = useState(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('yuihime_vrm_webcam_tracking') === 'true';
-    }
-    return false;
-  });
-  const [isWebcamLoading, setIsWebcamLoading] = useState(false);
-  const [hasFaceDetected, setHasFaceDetected] = useState(false);
-  const [webcamVideoElement, setWebcamVideoElement] = useState<HTMLVideoElement | null>(null);
-
-  const lastFaceDetected = useRef(false);
-  const handleFaceDetected = (detected: boolean) => {
-    if (lastFaceDetected.current !== detected) {
-      lastFaceDetected.current = detected;
-      setHasFaceDetected(detected);
-    }
-  };
-
-  const lastTrackerLoading = useRef(false);
-  const handleTrackerLoading = (loading: boolean) => {
-    if (lastTrackerLoading.current !== loading) {
-      lastTrackerLoading.current = loading;
-      setIsWebcamLoading(loading);
-    }
-  };
-
   // Unified Speech volume listeners and eventBus sync channel
   useEffect(() => {
     const unsubSpeak = SpeechService.subscribe((speaking) => setInternalIsSpeaking(speaking));
@@ -254,72 +223,39 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
       {/* Immersive Holographic Background Glow */}
       <div className="absolute inset-0 bg-radial-glow opacity-30 pointer-events-none" />
 
-      {/* Primary Renderee Layer */}
+      {/* Primary Renderee Layer (Live2D) */}
       {!loadError && (
         <AvatarErrorBoundary resetKey={modelUrl} onCatch={handleLoadError}>
-          <AnimatePresence mode="popLayout">
-            {isVrm ? (
-              <motion.div
-                key={`vrm_${modelUrl}`}
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.5, ease: 'easeOut' }}
-                className="absolute inset-0 w-full h-full"
-              >
-                <VrmAvatar
-                  mood={mood}
-                  status={status}
-                  modelUrl={modelUrl}
-                  isTyping={isTyping}
-                  isSpeaking={isSpeaking}
-                  volume={volume}
-                  typedSubtitle={typedSubtitle}
-                  activeSubtitle={activeSubtitle}
-                  animations={activeAnimations}
-                  disableMouseTracking={disableMouseTracking}
-                  onLoadingStateChange={handleLoadingStateChange}
-                  onLoadError={handleLoadError}
-                  webcamTrackingActive={webcamTrackingActive}
-                  webcamVideoElement={webcamVideoElement}
-                  onFaceDetected={handleFaceDetected}
-                  onTrackerLoading={handleTrackerLoading}
-                />
-              </motion.div>
-            ) : (
-              <motion.div
-                key={`l2d_${modelUrl}`}
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.5, ease: 'easeOut' }}
-                className="absolute inset-0 w-full h-full bg-transparent"
-              >
-                <Live2DAvatar
-                  mood={mood}
-                  status={status}
-                  modelUrl={modelUrl}
-                  scale={scale}
-                  xOffset={xOffset}
-                  yOffset={yOffset}
-                  isTyping={isTyping}
-                  isSpeaking={isSpeaking}
-                  volume={volume}
-                  typedSubtitle={typedSubtitle}
-                  activeSubtitle={activeSubtitle}
-                  animations={activeAnimations}
-                  isActive={isActive}
-                  disableMouseTracking={disableMouseTracking}
-                  onLoadingStateChange={handleLoadingStateChange}
-                  onLoadError={handleLoadError}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <motion.div
+            key={`l2d_${modelUrl}`}
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.35, ease: 'easeOut' }}
+            className="absolute inset-0 w-full h-full bg-transparent"
+          >
+            <Live2DAvatar
+              mood={mood}
+              status={status}
+              modelUrl={modelUrl}
+              scale={scale}
+              xOffset={xOffset}
+              yOffset={yOffset}
+              isTyping={isTyping}
+              isSpeaking={isSpeaking}
+              volume={volume}
+              typedSubtitle={typedSubtitle}
+              activeSubtitle={activeSubtitle}
+              animations={activeAnimations}
+              isActive={isActive}
+              disableMouseTracking={disableMouseTracking}
+              onLoadingStateChange={handleLoadingStateChange}
+              onLoadError={handleLoadError}
+            />
+          </motion.div>
         </AvatarErrorBoundary>
       )}
 
-      {/* Dynamic Cinematic Loading State Overlay */}
+      {/* Dynamic Loading State Overlay */}
       <AnimatePresence>
         {isLoading && (
           <motion.div 
@@ -327,10 +263,9 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.5 }}
+            transition={{ duration: 0.35 }}
             className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-gray-950/75 backdrop-blur-md"
           >
-            {/* Spinning Hologram Ring */}
             <div className="relative w-16 h-16 mb-4">
               <div className="absolute inset-0 rounded-full border-4 border-amber-500/10" />
               <motion.div 
@@ -341,10 +276,10 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
             </div>
             
             <p className="text-amber-500 font-mono text-sm tracking-wider animate-pulse font-medium">
-              SYNCRONIZING PHYSICAL SHELL...
+              SYNCHRONIZING SHELL...
             </p>
-            <p className="text-gray-400 font-mono text-xs mt-1%">
-              {isVrm ? 'Compiling skeletal morph indexes (VRM)' : 'Registering texture blocks (Live2D)'}
+            <p className="text-gray-400 font-mono text-xs mt-1">
+              Loading Live2D model
             </p>
           </motion.div>
         )}
@@ -387,63 +322,6 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Floating Webcam Tracking Controller */}
-      {isVrm && !loadError && (
-        <div className="absolute top-4 right-4 z-40 flex flex-col gap-2 items-end">
-          <button
-            onClick={() => {
-              const nextVal = !webcamTrackingActive;
-              setWebcamTrackingActive(nextVal);
-              localStorage.setItem('yuihime_vrm_webcam_tracking', String(nextVal));
-              if (!nextVal) {
-                handleFaceDetected(false);
-                handleTrackerLoading(false);
-              }
-            }}
-            title={webcamTrackingActive ? "Deactivate webcam facial tracking" : "Activate webcam facial tracking"}
-            className={`p-2 rounded-xl border flex items-center gap-1.5 transition-all outline-none duration-150 cursor-pointer shadow-lg hover:scale-105 active:scale-95 ${
-              webcamTrackingActive 
-                ? 'bg-rose-500/20 border-rose-500/45 text-rose-300 shadow-[0_0_12px_rgba(239,68,68,0.3)] font-black' 
-                : 'bg-zinc-950/85 border-white/10 text-white/70 hover:bg-zinc-900/90'
-            }`}
-          >
-            {webcamTrackingActive ? <CameraOff size={14} /> : <Camera size={14} />}
-            <span className="text-[9px] font-mono font-bold tracking-widest uppercase px-0.5">
-              {webcamTrackingActive ? "Stop Lens" : "Track Face"}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Dynamic Webcam Picture-in-Picture Preview Panel */}
-      {isVrm && webcamTrackingActive && !loadError && (
-        <div className="absolute top-4 left-4 z-40 bg-slate-950/85 backdrop-blur-md border border-white/10 p-2 rounded-xl shadow-2xl flex flex-col gap-1 w-28 md:w-36 overflow-hidden">
-          <div className="flex items-center justify-between text-[7px] font-mono px-0.5 select-none no-select">
-            <span className="text-white/40 tracking-wider">CORTEX LENS</span>
-            <span className={`w-1.5 h-1.5 rounded-full ${hasFaceDetected ? 'bg-emerald-500 animate-pulse shadow-[0_0_6px_#10b981]' : 'bg-rose-500 animate-pulse'}`} />
-          </div>
-          <div className="relative aspect-video w-full rounded-lg overflow-hidden border border-white/5 bg-black">
-            <video
-              ref={(el) => {
-                if (el && webcamVideoElement !== el) {
-                  setWebcamVideoElement(el);
-                }
-              }}
-              autoPlay
-              playsInline
-              muted
-              className="w-full h-full object-cover scale-x-[-1]"
-            />
-            {isWebcamLoading && (
-              <div className="absolute inset-0 bg-black/70 backdrop-blur-xs flex flex-col items-center justify-center gap-1">
-                <RefreshCw size={10} className="animate-spin text-amber-500" />
-                <span className="text-[5.5px] font-mono text-amber-500 animate-pulse uppercase tracking-wider">INIT LENS...</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 };

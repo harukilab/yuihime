@@ -3,8 +3,6 @@ import { SettingsManager } from "../kernel/settings.js";
 import { SystemRegistry } from "@shared/core/registry";
 import { ModuleType } from "@shared/include/types";
 import { initializeBot } from "./telegram.js";
-import { initializeDiscord } from "./discord.js";
-import { initializeTwitter } from "./twitter.js";
 import { initializeMCP } from "./mcp.js";
 import { broadcastToWS } from "./apiRouter.js";
 import { clearCortexSettingsCache } from "../cortex/cortexSettings.js";
@@ -369,12 +367,6 @@ async function saveAndReinit(settings: any, db: any): Promise<void> {
     if (db) {
       await initializeBot(db, true).catch((e: any) => {
         console.warn(`${YELLOW}[SETTINGS] Telegram re-init failed: ${e.message}${RESET}`);
-      });
-      await initializeDiscord(db, true).catch((e: any) => {
-        console.warn(`${YELLOW}[SETTINGS] Discord re-init failed: ${e.message}${RESET}`);
-      });
-      await initializeTwitter(db, true).catch((e: any) => {
-        console.warn(`${YELLOW}[SETTINGS] Twitter re-init failed: ${e.message}${RESET}`);
       });
     }
     await initializeMCP(true).catch((e: any) => {

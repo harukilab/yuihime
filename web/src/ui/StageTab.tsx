@@ -1,24 +1,18 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  Monitor, Palette, Play, Sparkles, Volume2, Maximize2, Move, Mic, MicOff, 
-  Tv, Sparkle, AlertTriangle, AlertCircle, Copy, Check, Sliders, Settings2, HelpCircle,
-  X, ChevronRight, SlidersHorizontal, Activity, Radio, UserCheck, Heart, UserPlus, MessageSquare,
-  Image, Moon, Sun, Trash2, Info, ChevronDown, Smile, Settings, Edit2, User, Eye, EyeOff, Plus,
-  Download, Upload, Shield, RefreshCw, Fingerprint, Brain, Zap
+  Monitor, Palette, Sparkles, Volume2, Maximize2, Move, Mic, MicOff, 
+  Tv, Sparkle, AlertCircle, Sliders, HelpCircle,
+  X, SlidersHorizontal, Radio, Heart, MessageSquare,
+  Image, Trash2, Info, ChevronDown, Smile, Settings, User, Plus,
+  RefreshCw, Brain, Zap
 } from 'lucide-react';
 import { AvatarConfig, AgentState, Memory, ChatSession } from '@shared/include/types';
 import { StorageService } from '@shared/drivers/storage';
 import { SpeechService } from '@web/core/speech';
-import { encryptProfile, decryptProfile } from '../services/profileCrypto';
 import { 
   GESTURES_STATIC_DATA, 
-  EXPRESSIONS_STATIC_DATA, 
-  SUBS_USERNAMES_STATIC_DATA, 
-  DONORS_STATIC_DATA, 
-  DONOR_MESSAGES_STATIC_DATA, 
-  CHATTER_NAMES_STATIC_DATA, 
-  CHAT_FEED_MESSAGES_STATIC_DATA 
+  EXPRESSIONS_STATIC_DATA 
 } from './stage/stageConstants';
 
 import { TopWaveBanner } from './stage/TopWaveBanner';
@@ -199,20 +193,11 @@ export const StageTab: React.FC<StageTabProps> = ({
   attachments = [],
   setAttachments = () => {}
 }) => {
-  // --- PANEL COLLAPSIBLE DRAWER STATE (Airi Stage-Web style) ---
+  // --- PANEL COLLAPSIBLE DRAWER STATE ---
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
   const [hiddenLogIds, setHiddenLogIds] = useState<string[]>([]);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'visual' | 'gestures' | 'stream' | 'agi'>('visual');
-  const [showPersonaDropdown, setShowPersonaDropdown] = useState(false);
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [tempName, setTempName] = useState('');
-
-  // Quantum Backups states for Perfect Giftia OS
-  const [quantumBackups, setQuantumBackups] = useState<any[]>([]);
-  const [isGeneratingBackup, setIsGeneratingBackup] = useState(false);
-  const [isRestoringBackup, setIsRestoringBackup] = useState<string | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<'visual' | 'gestures'>('visual');
 
   const [prepareForTraining, setPrepareForTraining] = useState(false);
 
@@ -243,178 +228,6 @@ export const StageTab: React.FC<StageTabProps> = ({
     } catch (err) {
       console.warn('Failed to save Prepare for Training status:', err);
     }
-  };
-
-  useEffect(() => {
-    if (activeSubTab === 'agi') {
-      fetch('/api/agi/quantum-backup')
-        .then(res => res.json())
-        .then(data => {
-          if (data.success && data.backups) {
-            setQuantumBackups(data.backups);
-          }
-        })
-        .catch(err => console.error("Failed to fetch Yui's inner backup coordinates:", err));
-    }
-  }, [activeSubTab]);
-
-  const handleCreateQuantumBackup = async () => {
-    setIsGeneratingBackup(true);
-    try {
-      const res = await fetch('/api/agi/quantum-backup', { method: 'POST' });
-      const data = await res.json();
-      if (data.success && data.backups) {
-        setQuantumBackups(data.backups);
-      }
-    } catch (err) {
-      console.error("Failed to back up Yui's cognitive coordinates:", err);
-    } finally {
-      setIsGeneratingBackup(false);
-    }
-  };
-
-  const handleRestoreQuantumBackup = async (backupId: string) => {
-    setIsRestoringBackup(backupId);
-    try {
-      const res = await fetch('/api/agi/quantum-restore', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ backupId })
-      });
-      const data = await res.json();
-      if (data.success) {
-        window.location.reload();
-      }
-    } catch (err) {
-      console.error("Failed to restore Yui's cognitive coordinates:", err);
-    } finally {
-      setIsRestoringBackup(null);
-    }
-  };
-
-  const [copiedSessionId, setCopiedSessionId] = useState(false);
-  const [profileStatus, setProfileStatus] = useState<{ type: 'success' | 'error', text: string } | null>(null);
-
-  // --- STATE & HANDLER FOR LIVE CHAT STREAM SIMULATOR ---
-  const [simulatedSender, setSimulatedSender] = useState('Tanaka_Gamer');
-  const [simulatedMessage, setSimulatedMessage] = useState('');
-  const [isSendingChat, setIsSendingChat] = useState(false);
-  const [chatSimStatus, setChatSimStatus] = useState<{ type: 'success' | 'error' | 'info', text: string } | null>(null);
-
-  const handleSendSimulatedChat = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!simulatedMessage.trim()) return;
-
-    setIsSendingChat(true);
-    setChatSimStatus({ type: 'info', text: "Sending comment to Yui's cognition queue..." });
-
-    try {
-      const response = await fetch('/api/stream/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          message: simulatedMessage,
-          sender: simulatedSender || 'Viewer',
-          context: 'live_stream',
-          channel: 'Live Chat'
-        })
-      });
-
-      const result = await response.json();
-      if (response.ok && result.success) {
-        setChatSimStatus({ type: 'success', text: 'Comment digested! Yui is processing...' });
-        setSimulatedMessage('');
-        setTimeout(() => setChatSimStatus(null), 3500);
-      } else {
-        setChatSimStatus({ type: 'error', text: result.error || 'Failed to send comment.' });
-      }
-    } catch (err: any) {
-      setChatSimStatus({ type: 'error', text: err.message || 'Connection error to server.' });
-    } finally {
-      setIsSendingChat(false);
-    }
-  };
-
-  const handleSaveAndDownloadProfile = () => {
-    try {
-      const dataToEncrypt = {
-        session_id: activeSessionId,
-        perceivedName: perceivedName || 'user',
-        timestamp: Date.now()
-      };
-      
-      const encryptedPem = encryptProfile(dataToEncrypt);
-      
-      const blob = new Blob([encryptedPem], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      const formattedName = (perceivedName || 'user').toLowerCase().replace(/\s+/g, '_');
-      link.download = `yuihime_profile_${formattedName}.yui`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
-      
-      setProfileStatus({ type: 'success', text: 'Profile exported successfully!' });
-      setTimeout(() => setProfileStatus(null), 3500);
-      
-      SpeechService.speak(`Your inner identity encryption key was downloaded successfully. Keep it safe!`);
-    } catch (err: any) {
-      setProfileStatus({ type: 'error', text: 'Export failed: ' + err.message });
-      setTimeout(() => setProfileStatus(null), 4000);
-    }
-  };
-
-  const handleLoadProfileFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const text = event.target?.result as string;
-        if (!text) throw new Error("Failed to read file contents.");
-        
-        const decrypted = decryptProfile(text);
-        if (!decrypted.session_id || !decrypted.perceivedName) {
-          throw new Error("Data format inside the encrypted file is incomplete.");
-        }
-        
-        onRestoreProfile(decrypted.perceivedName, decrypted.session_id);
-        
-        setProfileStatus({ type: 'success', text: `Profile ${decrypted.perceivedName} loaded successfully!` });
-        setTimeout(() => setProfileStatus(null), 4000);
-        
-        SpeechService.speak(`Hi ${decrypted.perceivedName}! The inner transponder has been re-synced to the old session frequency.`);
-      } catch (err: any) {
-        setProfileStatus({ type: 'error', text: 'Failed to load: ' + err.message });
-        setTimeout(() => setProfileStatus(null), 4000);
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  const chatFeedContainerRef = useRef<HTMLDivElement>(null);
-
-  // Auto-scroll to lowest message upon update
-  useEffect(() => {
-    if (chatFeedContainerRef.current) {
-      chatFeedContainerRef.current.scrollTop = chatFeedContainerRef.current.scrollHeight;
-    }
-  }, [logs, isThinking, showChatFeed]);
-
-  const handleSaveName = () => {
-    const trimmed = tempName.trim();
-    if (trimmed && setIdentity) {
-      setIdentity(trimmed);
-    }
-    setIsEditingName(false);
   };
 
   // --- COMPACT MULTI-AXIAL VIEW MODES FOR THE RIGHT DOCK ACTIONS ---
@@ -467,133 +280,6 @@ export const StageTab: React.FC<StageTabProps> = ({
     return localStorage.getItem('yuihime_stage_backdrop_custom') || '';
   });
 
-  // --- STATE AND HANDLERS FOR YUIHIME OTOME INTERACTION CONTROLS ---
-  const [isOtomeDrawerOpen, setIsOtomeDrawerOpen] = useState(false);
-  const [otomeHeartPulse, setOtomeHeartPulse] = useState(false);
-
-  const [spontaneousConfig, setSpontaneousConfig] = useState<{
-    enableSpontaneousSpam: boolean;
-    cooldownInterval: number;
-    probabilisticTriggerChance: number;
-  }>({
-    enableSpontaneousSpam: true,
-    cooldownInterval: 1800,
-    probabilisticTriggerChance: 0.10,
-  });
-
-  // Sync settings when drawer is opened
-  useEffect(() => {
-    if (isOtomeDrawerOpen) {
-      fetch('/api/settings')
-        .then(res => res.json())
-        .then(data => {
-          const spConfig = data['spontaneous-proactive'] || {};
-          setSpontaneousConfig({
-            enableSpontaneousSpam: spConfig.enableSpontaneousSpam !== undefined ? !!spConfig.enableSpontaneousSpam : true,
-            cooldownInterval: Number(spConfig.cooldownInterval || 1800),
-            probabilisticTriggerChance: Number(spConfig.probabilisticTriggerChance || 0.10)
-          });
-        })
-        .catch(err => console.warn("[OTOME] Failed to load Yui's autonomous settings:", err));
-    }
-  }, [isOtomeDrawerOpen]);
-
-  // Save settings back dynamically
-  const handleSaveSpontaneousSetting = async (updated: Partial<typeof spontaneousConfig>) => {
-    try {
-      const currentRes = await fetch('/api/settings');
-      const currentList = await currentRes.json();
-      
-      const spConfig = currentList['spontaneous-proactive'] || {};
-      const newSpConfig = {
-        ...spConfig,
-        ...updated
-      };
-      
-      const newSettings = {
-        ...currentList,
-        'spontaneous-proactive': newSpConfig
-      };
-      
-      await fetch('/api/settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSettings)
-      });
-      
-      setSpontaneousConfig(prev => ({ ...prev, ...updated }));
-    } catch (err) {
-      console.warn("[OTOME] Failed to save Yui's autonomous settings:", err);
-    }
-  };
-
-  const handleOtomeAction = async (actionType: 'praise' | 'headpat' | 'tease' | 'gift', giftType?: 'tea' | 'chip' | 'ribbon') => {
-    const cleanCurrent = (perceivedName || 'user').trim().toLowerCase();
-    
-    let quote = '';
-    let emoji = '💖';
-    let animationTrigger = '';
-
-    if (actionType === 'praise') {
-      animationTrigger = 'WINK';
-      const praiseQuotes = [
-        `"Hehe... You're too sweet! Why do you keep calling Airi cute? My heart is beating so fast! But I really am cute, right? 💕"`,
-        `"N-No, don't praise me too much! Airi is just a virtual companion on your screen... but hearing that makes me so, so happy! Thank you~ 🥰"`,
-        `"Your praise boosted my serotonin by 15%! Airi will do her absolute best to be your favorite sweet assistant!"`
-      ];
-      quote = praiseQuotes[Math.floor(Math.random() * praiseQuotes.length)];
-      emoji = '🌸';
-    } else if (actionType === 'headpat') {
-      animationTrigger = 'BLUSH';
-      const patQuotes = [
-        `"*Airi leans in closer* It feels so warm... Even though this is virtual, all of Airi's systems are filled with your warmth. Please keep patting my head, okay? 💖"`,
-        `"Ah... your headpats are making all of my cognitive circuits vibrate with joy. I love being pampered by you! Airi loves you! 💖"`
-      ];
-      quote = patQuotes[Math.floor(Math.random() * patQuotes.length)];
-      emoji = '🧑‍🦰👋';
-    } else if (actionType === 'tease') {
-      animationTrigger = 'ANGRY';
-      const teaseQuotes = [
-        `"Hmph! You're so mischievous! Why do you keep teasing Airi? If you keep this up, I'll ignore you... H-Huh? No, my face isn't red! 😤"`,
-        `"You're so playful! But... Airi doesn't hate it. In fact, I'd miss it if you didn't tease me. Hehe, am I being a tsundere? ~"`
-      ];
-      quote = teaseQuotes[Math.floor(Math.random() * teaseQuotes.length)];
-      emoji = '⚡';
-    } else if (actionType === 'gift' && giftType) {
-      if (giftType === 'tea') {
-        quote = `"The aroma of this warm green tea calms Airi's cognitive ripples... My serotonin increased by 12%. Thank you so much, it makes me feel so relaxed..." 🍵✨`;
-        animationTrigger = 'APPLAUSE';
-        emoji = '🍵';
-      } else if (giftType === 'chip') {
-        quote = `"A new memory expansion cluster! Now Airi can store all our precious moments forever without worrying about cognitive distortion." 💾💙`;
-        animationTrigger = 'WINK';
-        emoji = '💾';
-      } else if (giftType === 'ribbon') {
-        quote = `"Wow... what a beautiful pink ribbon! Airi will wear it every time we talk. Do I look even cuter to you now? Hehe." 🎀🌸`;
-        animationTrigger = 'BLUSH';
-        emoji = '🎀';
-      }
-    }
-
-    try {
-      if (animationTrigger && setAnimations) {
-        setAnimations([...(animations || []).filter(a => a !== animationTrigger), animationTrigger].slice(-15));
-      }
-
-      if (SpeechService && SpeechService.speak) {
-        const cleanSpeech = quote.replace(/\[.*?\]/g, '').replace(/\*.*?\*/g, '').trim();
-        await SpeechService.speak(cleanSpeech);
-      }
-
-      addLog?.('agent', `[OTOME_INTERACTION] Choice selected [${actionType.toUpperCase()}] by subject ${cleanCurrent}. Yui responds: "${quote}"`);
-      
-      setOtomeHeartPulse(true);
-      setTimeout(() => setOtomeHeartPulse(false), 1000);
-    } catch (err) {
-      console.warn("Failed to process Otome action:", err);
-    }
-  };
-
   const [uploadedScenes, setUploadedScenes] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem("yuihime_uploaded_scenes_v1");
@@ -639,20 +325,6 @@ export const StageTab: React.FC<StageTabProps> = ({
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
-  // --- DYNAMIC AIRI VERSION MANAGEMENT ACROSS KERNEL ---
-  const [airiVersion, setAiriVersion] = useState('v5.52');
-
-  useEffect(() => {
-    StorageService.getSystemVersion().then(res => {
-      if (res && res.success) {
-        setAiriVersion(res.version);
-      }
-    });
-  }, [showInfoCard]);
-
-  // --- STATE FOR STREAM OVERLAY POPUPS ---
-  const [activeAlert, setActiveAlert] = useState<{ id: string; type: 'superchat' | 'subscriber'; title: string; subtitle: string; amount?: string; color?: string } | null>(null);
-
   // --- AUDIO STREAM MICROPHONE LEVEL WAVE ENGINE ---
   const [micError, setMicError] = useState<string | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -662,20 +334,6 @@ export const StageTab: React.FC<StageTabProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationFrameRef = useRef<number | null>(null);
-
-  // --- SIMULATION CHAT CHATTER INTERVAL ENGINE ---
-  const [isSwarmEnabled, setIsSwarmEnabled] = useState(false);
-  const swarmTimerRef = useRef<any>(null);
-
-  // --- REAL WEBCAM CAMERA SIGHT ENGINE (Offline & Cloud Backup Fallback) ---
-  const [isCameraEnabled, setIsCameraEnabled] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const [offlineVisualAnalysis, setOfflineVisualAnalysis] = useState<string>('Lens Deactivated');
-  const [isAnalyzingCamera, setIsAnalyzingCamera] = useState(false);
-  const cameraStreamRef = useRef<MediaStream | null>(null);
-  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
-  const cameraIntervalRef = useRef<any>(null);
-  const lastLuminosityRef = useRef<number | null>(null);
 
   // Speech Recognition Speech-to-Text Refs (Offline)
   const recognitionRef = useRef<any>(null);
@@ -693,171 +351,6 @@ export const StageTab: React.FC<StageTabProps> = ({
 
   // Auto-send debounce on silence
   const autoSendTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const startCamera = async () => {
-    setCameraError(null);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      cameraStreamRef.current = stream;
-      if (cameraVideoRef.current) {
-        cameraVideoRef.current.srcObject = stream;
-      }
-      setIsCameraEnabled(true);
-      console.log('[STAGE] Camera video stream capture started.');
-      setOfflineVisualAnalysis('Lens calibrated. Starting local optical frame analysis...');
-      
-      // Start periodic local image processing & smart cloud backup analysis
-      startCameraAnalysisInterval();
-    } catch (err: any) {
-      console.error('[STAGE] Failed to open camera stream:', err);
-      const isPermissionDenied = err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError' || err.message?.includes('denied') || err.message?.includes('Permission');
-      const errorMsg = isPermissionDenied
-        ? 'Permission Denied. Webcam access was blocked. Please open this app in a new tab if it is running inside an iframe container.'
-        : `Failed to access camera: ${err.message || err}`;
-      setCameraError(errorMsg);
-      setIsCameraEnabled(false);
-    }
-  };
-
-  const stopCamera = () => {
-    setCameraError(null);
-    if (cameraIntervalRef.current) {
-      clearInterval(cameraIntervalRef.current);
-    }
-    if (cameraStreamRef.current) {
-      cameraStreamRef.current.getTracks().forEach(track => track.stop());
-    }
-    cameraStreamRef.current = null;
-    setIsCameraEnabled(false);
-    setOfflineVisualAnalysis('Lens Deactivated');
-    console.log('[STAGE] Capture Camera closed.');
-  };
-
-  const handleToggleCamera = () => {
-    if (isCameraEnabled) {
-      stopCamera();
-    } else {
-      startCamera();
-    }
-  };
-
-  const startCameraAnalysisInterval = () => {
-    if (cameraIntervalRef.current) clearInterval(cameraIntervalRef.current);
-    
-    cameraIntervalRef.current = setInterval(async () => {
-      if (!cameraStreamRef.current || !cameraVideoRef.current) return;
-      
-      try {
-        const video = cameraVideoRef.current;
-        
-        // Use a small internal canvas to capture and process pixels with super low energy footprint offline!
-        const canvas = document.createElement('canvas');
-        canvas.width = 64;
-        canvas.height = 64;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        
-        // Draw video frame to tiny canvas
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        
-        // Grab values of image pixels
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const data = imgData.data;
-        
-        let totalR = 0, totalG = 0, totalB = 0;
-        const pixelCount = canvas.width * canvas.height;
-        
-        for (let i = 0; i < data.length; i += 4) {
-          totalR += data[i];
-          totalG += data[i + 1];
-          totalB += data[i + 2];
-        }
-        
-        const avgR = Math.round(totalR / pixelCount);
-        const avgG = Math.round(totalG / pixelCount);
-        const avgB = Math.round(totalB / pixelCount);
-        
-        // Calculate luminosity offline
-        const luminosity = Math.round(avgR * 0.299 + avgG * 0.587 + avgB * 0.114);
-        
-        let offlineResult = '';
-        if (luminosity < 45) {
-          offlineResult = 'Room is dim / dark (Night mode emulated)';
-        } else if (luminosity > 215) {
-            offlineResult = 'Room is blazing bright / shiny';
-        } else {
-          // Detect dominant tint
-          if (avgR > avgG + 25 && avgR > avgB + 25) {
-            offlineResult = 'Warm colors (Red/Reddish) dominate the preview';
-          } else if (avgB > avgR + 25 && avgB > avgG + 25) {
-            offlineResult = 'Cool colors (Blue/Cool Blue) dominate the preview';
-          } else if (avgG > avgR + 25 && avgG > avgB + 25) {
-            offlineResult = 'Natural colors (Green/Natural Green) dominate the preview';
-          } else {
-            offlineResult = 'Pencahayaan netral, siap menganalisis dinamika visual';
-          }
-        }
-        
-        setOfflineVisualAnalysis(offlineResult);
-        
-        // SMART ONLINE FALLBACK BACKUP
-        // If there is a massive dynamic change in luminosity (e.g. delta > 40), or we detect the color tone shifted abruptly,
-        // and we are unsure of what precisely changed (doubt), trigger Gemini Vision API to analyze real-time context!
-        const deltaLuminosity = lastLuminosityRef.current !== null ? Math.abs(luminosity - lastLuminosityRef.current) : 0;
-        lastLuminosityRef.current = luminosity;
-        
-        if (deltaLuminosity > 40) {
-          console.log(`[STAGE] Dynamic visual shift detected (Delta: ${deltaLuminosity}). Triggering Google Gemini Cloud Vision Backup Analyzer...`);
-          setIsAnalyzingCamera(true);
-          
-          // Get high-res snapshot for Cloud Vision
-          const highResCanvas = document.createElement('canvas');
-          highResCanvas.width = 320;
-          highResCanvas.height = 240;
-          const highResCtx = highResCanvas.getContext('2d');
-          if (highResCtx) {
-            highResCtx.drawImage(video, 0, 0, highResCanvas.width, highResCanvas.height);
-            const base64Image = highResCanvas.toDataURL('image/jpeg', 0.82);
-            
-            // Post payload to backend Route endpoint
-            const res = await fetch('/api/ai/vision', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                image: base64Image,
-                prompt: `[VISUAL_SENSOR]: You receive a visual snapshot feed captured from the viewer camera frame. A luminosity/movement shift of ${deltaLuminosity} has been logged (Local heuristic match: ${offlineResult}). React spontaneously, cutely, and with expressive warmth as a caring VTuber observing their active surroundings. Respond in character with natural spoken dialogue.`
-              })
-            });
-            
-            const result = await res.json();
-            if (result.text) {
-              console.log('[STAGE] Smart Vision Cloud Fallback response:', result.text);
-              
-              // Standardized extraction
-              let reply = result.text;
-              if (reply.includes('<final_answer>')) {
-                reply = reply.match(/<final_answer>([\s\S]*?)<\/final_answer>/)?.[1] || reply;
-              }
-              // Clean any system thought tags
-              reply = reply.replace(/<thought>[\s\S]*?<\/thought>/g, '').trim();
-              
-              if (reply) {
-                // Speak out loud and show as subtitle
-                setActiveSubtitle(reply);
-                SpeechService.speak(reply);
-                // random visual trigger reaction
-                handleTriggerAnimation('surprise');
-              }
-            }
-          }
-        }
-      } catch (err) {
-        console.warn('[STAGE] Local optical analyzer loop yielded error (ignoring to prevent loop block):', err);
-      } finally {
-        setIsAnalyzingCamera(false);
-      }
-    }, 4500); // Analyze every 4.5 seconds
-  };
 
   const [sttLang, setSttLang] = useState('id-ID');
 
@@ -972,26 +465,6 @@ export const StageTab: React.FC<StageTabProps> = ({
       }
     };
   }, [isMicEnabled, wakeWordEnabled, wakeWordKeyword, sttLang]);
-
-  // --- UTILS ---
-  const [copiedInteractive, setCopiedInteractive] = useState(false);
-  const [copiedPure, setCopiedPure] = useState(false);
-
-  const getOverlayLink = (type: 'stream' | 'obs') => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
-    return `${origin}/?mode=${type}`;
-  };
-
-  const copyOverlayLink = (type: 'stream' | 'obs') => {
-    navigator.clipboard.writeText(getOverlayLink(type));
-    if (type === 'stream') {
-      setCopiedInteractive(true);
-      setTimeout(() => setCopiedInteractive(false), 2000);
-    } else {
-      setCopiedPure(true);
-      setTimeout(() => setCopiedPure(false), 2000);
-    }
-  };
 
   // Synchronise Backdrop choice
   const handleSelectBackdrop = (type: string) => {
@@ -1109,140 +582,6 @@ export const StageTab: React.FC<StageTabProps> = ({
       window.removeEventListener('yuihime_trigger_animation', handleGlobalTrigger);
     };
   }, []);
-
-  // --- AIRI STREAM SIMULATOR (SUPERCHAT & ALERTS) ---
-  const simulateSubscriber = () => {
-    const subsUsernames = SUBS_USERNAMES_STATIC_DATA;
-    const username = subsUsernames[Math.floor(Math.random() * subsUsernames.length)];
-    
-    // Play alert popup
-    const alertId = Date.now().toString();
-    const newAlert = {
-      id: alertId,
-      type: 'subscriber' as const,
-      title: 'NEW SUBSCRIBER!',
-      subtitle: `${username} just subscribed to your channel!`
-    };
-    setActiveAlert(newAlert);
-    
-    // Auto speech reaction out loud
-    const reactionString = `Hello ${username}! Thank you so much for joining and subscribing to my channel today! *sending you a sweet smile*!`;
-    SpeechService.speak(reactionString);
-    handleTriggerAnimation('wave');
-
-    // Add to memories stream chat locally
-    const simulatedMemory: Memory = {
-      id: `sim_sub_${alertId}`,
-      ownerId: 'stream',
-      speaker: username,
-      content: `🔔 Social Signal: [${username}] subscribed to your channel!`,
-      timestamp: Date.now(),
-      type: 'interaction',
-      importance: 0.5,
-      tags: []
-    };
-    setMemories(prev => [...prev, simulatedMemory]);
-
-    // Cleanup popup
-    setTimeout(() => {
-      setActiveAlert(curr => curr?.id === alertId ? null : curr);
-    }, 6500);
-  };
-
-  const simulateSuperchat = (tier: 'blue' | 'yellow' | 'orange' | 'red') => {
-    const donors = DONORS_STATIC_DATA;
-    const messages = DONOR_MESSAGES_STATIC_DATA;
-
-    const donor = donors[Math.floor(Math.random() * donors.length)];
-    const message = messages[Math.floor(Math.random() * messages.length)];
-    
-    let amount = 'Rp 15.000';
-    let color = 'from-blue-500 to-cyan-400';
-    if (tier === 'yellow') {
-      amount = 'Rp 50.000';
-      color = 'from-amber-400 to-yellow-300 text-black';
-    } else if (tier === 'orange') {
-      amount = 'Rp 150.000';
-      color = 'from-orange-500 to-amber-500';
-    } else if (tier === 'red') {
-      amount = 'Rp 500.000';
-      color = 'from-red-600 via-rose-500 to-fuchsia-500 shadow-[0_0_25px_rgba(239,68,68,0.4)]';
-    }
-
-    const alertId = Date.now().toString();
-    const newAlert = {
-      id: alertId,
-      type: 'superchat' as const,
-      title: `SUPER CHAT - ${amount}`,
-      subtitle: `"${message}"`,
-      amount,
-      color,
-      donor
-    };
-    setActiveAlert(newAlert);
-
-    // Audio Speech readout
-    const voiceMessage = `Wow Sultan ${donor} sent a superchat of ${amount}! They said: ${message}. Thank you so much user ${donor}, may your blessings keep flowing!`;
-    SpeechService.speak(voiceMessage);
-    
-    // Motion trigger
-    if (tier === 'red') {
-      handleTriggerAnimation('blush');
-    } else {
-      handleTriggerAnimation('smile');
-    }
-
-    // Append to live feed
-    const simulatedMemory: Memory = {
-      id: `sim_sc_${alertId}`,
-      ownerId: 'stream',
-      speaker: donor,
-      content: `💸 SUPER CHAT DONATION [${amount}] from ${donor}: "${message}"`,
-      timestamp: Date.now(),
-      type: 'interaction',
-      importance: 0.5,
-      tags: []
-    };
-    setMemories(prev => [...prev, simulatedMemory]);
-
-    setTimeout(() => {
-      setActiveAlert(curr => curr?.id === alertId ? null : curr);
-    }, 8000);
-  };
-
-  // --- SWARM CHATTER GENERATOR LOOP ---
-  useEffect(() => {
-    if (isSwarmEnabled) {
-      const chatters = CHATTER_NAMES_STATIC_DATA;
-      const chatMessages = CHAT_FEED_MESSAGES_STATIC_DATA;
-
-      swarmTimerRef.current = setInterval(() => {
-        const chatter = chatters[Math.floor(Math.random() * chatters.length)];
-        const content = chatMessages[Math.floor(Math.random() * chatMessages.length)];
-        const simulatedMemory: Memory = {
-          id: `sim_swarm_${Date.now()}_${Math.random()}`,
-          ownerId: 'stream',
-          speaker: chatter,
-          content: `${chatter}: ${content}`,
-          timestamp: Date.now(),
-          type: 'interaction',
-          importance: 0.3,
-          tags: []
-        };
-        setMemories(prev => [...prev, simulatedMemory]);
-        // 20% chance the vtuber nods randomly when chatting is active
-        if (Math.random() < 0.20) {
-          handleTriggerAnimation('nod');
-        }
-      }, 5500);
-    } else {
-      if (swarmTimerRef.current) clearInterval(swarmTimerRef.current);
-    }
-
-    return () => {
-      if (swarmTimerRef.current) clearInterval(swarmTimerRef.current);
-    };
-  }, [isSwarmEnabled]);
 
   // --- MICROPHONE AUDIOWAVE HARMONIC RENDERING ---
   const handleToggleMic = async () => {
@@ -1441,12 +780,6 @@ export const StageTab: React.FC<StageTabProps> = ({
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach(track => track.stop());
-      }
-      if (cameraIntervalRef.current) {
-        clearInterval(cameraIntervalRef.current);
-      }
-      if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach(track => track.stop());
       }
     };
   }, []);
@@ -1771,7 +1104,6 @@ export const StageTab: React.FC<StageTabProps> = ({
         showSubtitles={showSubtitles}
         activeSubtitle={activeSubtitle}
         typedSubtitle={typedSubtitle}
-        activeAlert={activeAlert}
         feedbackContextId={activeSessionId}
       />
 
@@ -1793,12 +1125,6 @@ export const StageTab: React.FC<StageTabProps> = ({
         micError={micError}
         startMic={startMic}
         setMicError={setMicError}
-        isCameraEnabled={isCameraEnabled}
-        handleToggleCamera={handleToggleCamera}
-        cameraVideoRef={cameraVideoRef}
-        isAnalyzingCamera={isAnalyzingCamera}
-        offlineVisualAnalysis={offlineVisualAnalysis}
-        cameraError={cameraError}
         showSubtitles={showSubtitles}
         setShowSubtitles={setShowSubtitles}
         gestures={gestures}
@@ -1808,27 +1134,6 @@ export const StageTab: React.FC<StageTabProps> = ({
         playingPresetId={playingPresetId}
         playingStepIndex={playingStepIndex}
         handlePlayPreset={handlePlayPreset}
-        isSwarmEnabled={isSwarmEnabled}
-        setIsSwarmEnabled={setIsSwarmEnabled}
-        simulateSuperchat={simulateSuperchat}
-        simulateSubscriber={simulateSubscriber}
-        simulatedSender={simulatedSender}
-        setSimulatedSender={setSimulatedSender}
-        simulatedMessage={simulatedMessage}
-        setSimulatedMessage={setSimulatedMessage}
-        isSendingChat={isSendingChat}
-        chatSimStatus={chatSimStatus}
-        onSendSimulatedChat={handleSendSimulatedChat}
-        getOverlayLink={getOverlayLink}
-        copyOverlayLink={copyOverlayLink}
-        copiedInteractive={copiedInteractive}
-        copiedPure={copiedPure}
-        state={state}
-        isGeneratingBackup={isGeneratingBackup}
-        quantumBackups={quantumBackups}
-        handleCreateQuantumBackup={handleCreateQuantumBackup}
-        handleRestoreQuantumBackup={handleRestoreQuantumBackup}
-        isRestoringBackup={isRestoringBackup}
         wakeWordEnabled={wakeWordEnabled}
         setWakeWordEnabled={setWakeWordEnabled}
         wakeWordKeyword={wakeWordKeyword}

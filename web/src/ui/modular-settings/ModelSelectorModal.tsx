@@ -20,8 +20,8 @@ interface ModelSelectorModalProps {
   setCustomModelUrlInput: (val: string) => void;
   customModelNameInput: string;
   setCustomModelNameInput: (val: string) => void;
-  customModelTypeInput: 'Live2D' | 'VRM';
-  setCustomModelTypeInput: (val: 'Live2D' | 'VRM') => void;
+  customModelTypeInput: 'Live2D';
+  setCustomModelTypeInput: (val: 'Live2D') => void;
   allModelsList: ModelItem[];
   setAllModelsList: (list: ModelItem[]) => void;
   selectedModelInSelector: ModelItem | null;
@@ -92,22 +92,19 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!customModelUrlInput) {
-                  alert("Please provide the model configuration URL (.json / .vrm)");
+                  alert("Please provide the Live2D model configuration URL (.model3.json)");
                   return;
                 }
                 const cleanUrl = customModelUrlInput.trim();
                 const cleanName = customModelNameInput.trim() || `Imp: ${cleanUrl.split('/').pop()?.split('?')[0] || 'Custom Model'}`;
-                const cleanType = customModelTypeInput;
 
                 const newModel = {
                   id: `imported_${Date.now()}`,
                   name: cleanName,
-                  type: cleanType,
+                  type: 'Live2D',
                   url: cleanUrl,
-                  imageUrl: cleanType === 'VRM' 
-                    ? 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?q=80&w=300&auto=format&fit=crop'
-                    : 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=300&auto=format&fit=crop',
-                  desc: `User imported ${cleanType} model located at ${cleanUrl}.`
+                  imageUrl: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?q=80&w=300&auto=format&fit=crop',
+                  desc: `User imported Live2D model located at ${cleanUrl}.`
                 };
 
                 const updated = [...allModelsList, newModel];
@@ -141,14 +138,9 @@ export const ModelSelectorModal: React.FC<ModelSelectorModalProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-[9px] uppercase tracking-wider text-zinc-400 font-mono">Model Type</label>
-                  <select
-                    value={customModelTypeInput}
-                    onChange={(e) => setCustomModelTypeInput(e.target.value as any)}
-                    className="w-full text-xs bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-cyan-400 transition-colors font-sans cursor-pointer"
-                  >
-                    <option value="Live2D">Live2D Cubism (.model3.json)</option>
-                    <option value="VRM">3D Avatar (.vrm file)</option>
-                  </select>
+                  <div className="w-full text-xs bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-cyan-300 font-mono">
+                    Live2D Cubism (.model3.json)
+                  </div>
                 </div>
               </div>
 

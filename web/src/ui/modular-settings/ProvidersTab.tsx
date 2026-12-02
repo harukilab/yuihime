@@ -19,8 +19,8 @@ interface ProvidersTabProps {
   updateGeneral: (field: string, val: any) => void;
   providerSubpage: string | null;
   setProviderSubpage: (val: string | null) => void;
-  providerSubTab: 'chat' | 'speech' | 'transcription' | 'artistry';
-  setProviderSubTab: (val: 'chat' | 'speech' | 'transcription' | 'artistry') => void;
+  providerSubTab: 'chat' | 'speech';
+  setProviderSubTab: (val: 'chat' | 'speech') => void;
   pricingFilter: 'all' | 'free' | 'paid';
   setPricingFilter: (val: 'all' | 'free' | 'paid') => void;
   deploymentFilter: 'all' | 'local' | 'cloud';
@@ -215,7 +215,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
 
           {/* Integrated Pill Menus / Primary Categories Tab Row */}
           <div className="flex flex-wrap items-center gap-2 border-b border-white/5 pb-3 font-sans">
-            {(['chat', 'speech', 'transcription', 'artistry'] as const).map(tab => (
+            {(['chat', 'speech'] as const).map(tab => (
               <button
                 key={tab}
                 type="button"
@@ -914,15 +914,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        // Dynamically route to correct sub-module category
-                        let targetCategory = 'consciousness';
-                        if (staticProvider?.tab === 'speech') {
-                          targetCategory = 'speech';
-                        } else if (staticProvider?.tab === 'transcription') {
-                          targetCategory = 'hearing';
-                        } else if (staticProvider?.tab === 'artistry') {
-                          targetCategory = 'artistry';
-                        }
+                        const targetCategory = staticProvider?.tab === 'speech' ? 'speech' : 'consciousness';
 
                         // Dispatch secure transition event
                         window.dispatchEvent(new CustomEvent('yuihime_goto_section', {
@@ -936,7 +928,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
                       }}
                       className="px-4 py-2 rounded-xl border bg-amber-500/20 border-amber-500/30 text-amber-500 hover:bg-amber-500/30 transition-all text-[10px] font-bold uppercase cursor-pointer"
                     >
-                      {staticProvider?.tab === 'speech' ? 'Select Voice →' : (staticProvider?.tab === 'transcription' ? 'Select Hearing →' : (staticProvider?.tab === 'artistry' ? 'Select Artistry →' : 'Select Model →'))}
+                      {staticProvider?.tab === 'speech' ? 'Select Voice →' : 'Select Model →'}
                     </button>
                   </div>
                 </div>

@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Eye, EyeOff, Sparkle, Brain, Cpu, ChevronDown, ChevronUp, Paperclip, X, Image, FileText, Music, Film, Copy, Check, Volume2, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { Eye, EyeOff, Brain, Cpu, ChevronDown, ChevronUp, Paperclip, X, Image, FileText, Music, Film, Copy, Check, Volume2, ThumbsUp, ThumbsDown } from 'lucide-react';
 import { SpeechService } from '@web/core/speech';
 
 interface LiveChatFeedProps {
@@ -17,7 +17,6 @@ interface LiveChatFeedProps {
   showSubtitles: boolean;
   activeSubtitle: string | null;
   typedSubtitle: string;
-  activeAlert: any; // Renders floating alerts
   feedbackContextId?: string;
 }
 
@@ -55,7 +54,6 @@ export const LiveChatFeed: React.FC<LiveChatFeedProps> = ({
   showSubtitles,
   activeSubtitle,
   typedSubtitle,
-  activeAlert,
   feedbackContextId
 }) => {
   const [expandedLogId, setExpandedLogId] = React.useState<string | null>(null);
@@ -174,39 +172,7 @@ export const LiveChatFeed: React.FC<LiveChatFeedProps> = ({
       onDrop={handleDrop}
       className="absolute inset-0 z-30 pointer-events-none"
     >
-      {/* 1. Overlay Alerts (Superchats / Subscriptions) floating on top center of the screen */}
-      <AnimatePresence>
-        {activeAlert && (
-          <div className="absolute top-[80px] left-1/2 -translate-x-1/2 z-[100] w-full max-w-sm px-4 select-none pointer-events-auto">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.85, y: -50 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.85, y: -20 }}
-              transition={{ type: 'spring', damping: 25 }}
-              className={`p-4 rounded-3xl border border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.8)] text-white overflow-hidden bg-gradient-to-r relative ${activeAlert.color}`}
-            >
-              <div className="absolute top-2 right-2 animate-spin-slow text-white/20">
-                <Sparkle size={16} />
-              </div>
-              <div className="absolute -bottom-8 -left-8 w-24 h-24 bg-white/5 rounded-full blur-xl pointer-events-none" />
-              
-              <div className="relative z-10 flex flex-col gap-1 text-center">
-                <div className="text-[9px] uppercase tracking-[0.3em] text-white/60 font-mono font-black">
-                  {activeAlert.title}
-                </div>
-                <div className="text-sm font-black tracking-wide truncate">
-                  {activeAlert.type === 'superchat' ? `💸 ${(activeAlert as any).donor}` : `⭐ NEW FAMILY_SUBSCRIBER`}
-                </div>
-                <div className="text-[11px] font-sans text-white/95 leading-normal mt-1 px-1">
-                  {activeAlert.subtitle}
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* 2. Real-time Fluid Interactive Chat Feed */}
+      {/* Real-time Fluid Interactive Chat Feed */}
       <div className={`absolute left-1/2 -translate-x-1/2 z-30 w-full max-w-[560px] px-4 pointer-events-none flex flex-col justify-end overflow-hidden p-2 transition-all duration-300 ${showChatFeed ? 'opacity-100 translate-y-0' : 'opacity-0 pointer-events-none translate-y-[20px]'} ${attachments.length > 0 ? 'bottom-[150px]' : 'bottom-[72px]'}`}>
         <div ref={chatFeedContainerRef} onScroll={handleScroll} className="flex flex-col gap-2.5 overflow-y-auto max-h-[42vh] scrollbar-hide pointer-events-auto pr-14 md:pr-1 py-1">
           {(() => {

@@ -6,7 +6,6 @@ import { NeuralBackdrop } from '../ui/NeuralBackdrop';
 import { VTuberAvatar } from '../ui/VTuberAvatar';
 import { StageTab } from '../ui/StageTab';
 import { ModularSettings } from '../ui/ModularSettings';
-import { StreamOverlay } from '../ui/StreamOverlay';
 import { SpeechService } from '@web/core/speech';
 import type { AppState } from './state';
 import type { AppHandlers } from './handlers';
@@ -18,27 +17,6 @@ interface AppLayoutProps {
 }
 
 export function AppLayout({ s, chat, h }: AppLayoutProps) {
-  const searchParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
-  const urlMode = searchParams.get('mode');
-  const isStreamMode = urlMode === 'stream';
-  const isOBSMode = urlMode === 'obs';
-
-  if (isStreamMode || isOBSMode) {
-    return (
-      <StreamOverlay
-        state={s.state}
-        memories={s.memories}
-        activeSubtitle={s.activeSubtitle}
-        typedSubtitle={s.typedSubtitle}
-        isSubtitleTyping={s.isSubtitleTyping}
-        animations={s.animations}
-        avatarConfig={s.avatarConfig}
-        showSubtitles={isOBSMode || isStreamMode ? (searchParams.get('subtitles') !== 'false') : s.showSubtitles}
-        pure={isOBSMode}
-      />
-    );
-  }
-
   return (
     <BugReportBoundary>
       <div

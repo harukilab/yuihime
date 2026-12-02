@@ -23,8 +23,6 @@ import { SystemRegistry } from '@shared/core/registry';
 import { resolveDataPath, resolveSystemRoot } from '../../systemPaths.js';
 import { CortexModulesLoader } from '../../CortexModulesLoader.js';
 import { SkillsRegistry } from '../../SkillsRegistry.js';
-import { initializeDiscord } from '../discord.js';
-import { initializeTwitter } from '../twitter.js';
 import { initializeMCP } from '../mcp.js';
 
 const execPromise = promisify(exec);
@@ -250,12 +248,6 @@ export function registerSystemRoutes(app: express.Express, db: any) {
       initializeBot(db, true).catch(err => {
         console.error("[KERNEL_DYNAMIC] Failed to sync Telegram Bot after settings update:", err);
       });
-      initializeDiscord(db, true).catch(err => {
-        console.error("[KERNEL_DYNAMIC] Failed to sync Discord Bot after settings update:", err);
-      });
-      initializeTwitter(db, true).catch(err => {
-        console.error("[KERNEL_DYNAMIC] Failed to sync Twitter Bot after settings update:", err);
-      });
       initializeMCP(true).catch(err => {
         console.warn("[KERNEL_DYNAMIC] Dynamic MCP syncing connection offline:", err.message || err);
       });
@@ -288,12 +280,6 @@ export function registerSystemRoutes(app: express.Express, db: any) {
       try {
         initializeBot(db, true).catch(err => {
           console.error("[KERNEL_DYNAMIC] Failed to sync Telegram Bot after settings reload:", err);
-        });
-        initializeDiscord(db, true).catch(err => {
-          console.error("[KERNEL_DYNAMIC] Failed to sync Discord Bot after settings reload:", err);
-        });
-        initializeTwitter(db, true).catch(err => {
-          console.error("[KERNEL_DYNAMIC] Failed to sync Twitter Bot after settings reload:", err);
         });
         initializeMCP(true).catch(err => {
           console.warn("[KERNEL_DYNAMIC] Dynamic MCP syncing connection offline:", err.message || err);
@@ -620,26 +606,12 @@ export function registerSystemRoutes(app: express.Express, db: any) {
         console.error("[RESTORE_ERR] Failed to update NeuralInterface/MultiChannelQueue DB reference:", queueErr);
       }
 
-      // 6. Update Telegram, Discord, and Twitter database references, forcing their bots to restart with updated credentials
+      // 6. Update Telegram database reference, forcing the bot to restart with updated credentials
       try {
         await initializeBot(restoredDb, true);
         console.log("[RESTORE] Telegram Bot Daemon refreshed with restored DB.");
       } catch (tgErr) {
         console.warn("[RESTORE_WARN] Failed to re-init Telegram Bot:", tgErr);
-      }
-
-      try {
-        await initializeDiscord(restoredDb, true);
-        console.log("[RESTORE] Discord Bot Daemon refreshed with restored DB.");
-      } catch (dcErr) {
-        console.warn("[RESTORE_WARN] Failed to re-init Discord Bot:", dcErr);
-      }
-
-      try {
-        await initializeTwitter(restoredDb, true);
-        console.log("[RESTORE] Twitter Daemon refreshed with restored DB.");
-      } catch (twErr) {
-        console.warn("[RESTORE_WARN] Failed to re-init Twitter bot:", twErr);
       }
       
       // Clean up backup directory asynchronously

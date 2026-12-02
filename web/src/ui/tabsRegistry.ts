@@ -1,21 +1,19 @@
-import { Sparkles, Brain, Cpu, Terminal, Monitor } from 'lucide-react';
+import { Sparkles, Brain, Terminal, Monitor } from 'lucide-react';
 
 export interface TabDefinition {
   id: string;
   title: string;
   icon?: any;
   componentType: 'stage' | 'settings' | 'custom';
-  sectionId?: string | null; // Mapped settings section ID
-  subTabId?: string | null;  // Mapped sub-tab ID (e.g. for memory)
+  sectionId?: string | null;
+  subTabId?: string | null;
 }
 
 export class TabRegistry {
   private static tabs: TabDefinition[] = [
     { id: 'stage', title: 'Stage', icon: Sparkles, componentType: 'stage' },
-    { id: 'console', title: 'Console', icon: Terminal, componentType: 'settings', sectionId: 'console' },
+    { id: 'console', title: 'Console', icon: Terminal, componentType: 'settings', sectionId: 'logs' },
     { id: 'archive', title: 'Archive', icon: Brain, componentType: 'settings', sectionId: 'memory', subTabId: 'archive' },
-    { id: 'persistence', title: 'Persistence', icon: Brain, componentType: 'settings', sectionId: 'memory', subTabId: 'persistence' },
-    { id: 'matrix', title: 'Matrix', icon: Cpu, componentType: 'settings', sectionId: 'memory', subTabId: 'heuristics' },
     { id: 'settings', title: 'Settings', icon: Monitor, componentType: 'settings' }
   ];
 

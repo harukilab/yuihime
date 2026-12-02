@@ -44,38 +44,8 @@ import { DiagnosticsTool } from '../drivers/tools/diagnostics.js';
 import { AskChoiceTool } from '../drivers/tools/ask_choice.js';
 import { McpGateway } from './kernel/mcpGateway.js';
 
-import { YUIAGICoreModule } from '../modules/agi/YUIAGICoreModule.js';
-import { WeatherNewsEmpathyModule } from '../modules/agi/WeatherNewsEmpathyModule.js';
-import { TopDownExecutiveControlModule } from '../modules/agi/TopDownExecutiveControlModule.js';
-import { SubconsciousMonologueModule } from '../modules/agi/SubconsciousMonologueModule.js';
-import { SpontaneousProactiveModule } from '../modules/agi/SpontaneousProactiveModule.js';
-import { SoulDriftModule } from '../modules/agi/SoulDriftModule.js';
-import { SomaticSensorGroundingModule } from '../modules/agi/SomaticSensorGroundingModule.js';
-import { SelfAwarenessMirrorModule } from '../modules/agi/SelfAwarenessMirrorModule.js';
-import { ProactiveVolitionModule } from '../modules/agi/ProactiveVolitionModule.js';
-import { NeuroSymbolicModule } from '../modules/agi/NeuroSymbolicModule.js';
-import { MicroCognitiveSynthesizer } from '../modules/agi/MicroCognitiveSynthesizer.js';
-import { MemoryResonanceModule } from '../modules/agi/MemoryResonanceModule.js';
 import { MemoryConsolidationModule } from '../modules/agi/MemoryConsolidationModule.js';
-import { HighOrderMetacognitionModule } from '../modules/agi/HighOrderMetacognitionModule.js';
 import { DreamModule } from '../modules/agi/DreamModule.js';
-import { ContinuousLearningMemoryModule } from '../modules/agi/ContinuousLearningMemoryModule.js';
-import { CognitiveReflexModule } from '../modules/agi/CognitiveReflexModule.js';
-import { CognitiveIntegrityGuardianModule } from '../modules/agi/CognitiveIntegrityGuardianModule.js';
-import { CognitiveHeuristicsModule } from '../modules/agi/CognitiveHeuristicsModule.js';
-import { CircadianRhythmModule } from '../modules/agi/CircadianRhythmModule.js';
-import { AdaptiveLearningModule } from '../modules/agi/AdaptiveLearningModule.js';
-import { AbstractReasoningModule } from '../modules/agi/AbstractReasoningModule.js';
-import { MetacognitionReflectModule, SelfAwarenessReflectModule } from '../modules/agi/AGIReflectModules.js';
-import { DiaryModule } from '../modules/agi/DiaryModule.js';
-import { LifeSimulationModule } from '../modules/agi/LifeSimulationModule.js';
-import { FeedbackLoopModule } from '../modules/agi/FeedbackLoopModule.js';
-import { ConfidenceEstimatorModule } from '../modules/agi/ConfidenceEstimatorModule.js';
-import { UserModelModule } from '../modules/agi/UserModelModule.js';
-import { MemoryRetentionModule } from '../modules/agi/MemoryRetentionModule.js';
-import { AfterActionReviewModule } from '../modules/agi/AfterActionReviewModule.js';
-import { GoalDecompositionModule } from '../modules/agi/GoalDecompositionModule.js';
-import { GoalProposalModule } from '../modules/agi/GoalProposalModule.js';
 import { SkillsContextModule } from '../modules/agi/SkillsContextModule.js';
 import { SkillsRegistry } from './SkillsRegistry.js';
 
@@ -331,40 +301,6 @@ export function initializeCortexModules(): Promise<void> {
         },
         {
           metadata: {
-            id: 'artistry',
-            name: 'yui-artistry: Creative Imagery',
-            type: ModuleType.CORTEX,
-            phase: 'soul',
-            order: 12,
-            description: 'Artistic Canvas Synthesizer Configs.',
-            configSchema: {
-              fields: {
-                engine: {
-                  label: 'Creative Imaging Node',
-                  type: 'select',
-                  default: 'comfyui',
-                  options: [
-                    { value: 'comfyui', label: 'ComfyUI (Local)' }
-                  ]
-                },
-                ratio: {
-                  label: 'Aspect Ratio Constraints',
-                  type: 'select',
-                  default: '16:9',
-                  options: [
-                    { value: '16:9', label: '16:9 Cinematic' },
-                    { value: '1:1', label: '1:1 Square Art' },
-                    { value: '9:16', label: '9:16 vertical stream backdrop' }
-                  ]
-                },
-                negativePrompt: { label: 'Style Bias Restriction Filter (Negative prompt)', type: 'textarea', default: '' }
-              }
-            }
-          },
-          run: async (input: string, state: any, context: any) => ({ ...context })
-        },
-        {
-          metadata: {
             id: 'short_term_memory',
             name: 'yui-memory: STM Recency Buffer',
             type: ModuleType.CORTEX,
@@ -408,43 +344,6 @@ export function initializeCortexModules(): Promise<void> {
         },
         {
           metadata: {
-            id: 'discord_bridge',
-            name: 'yui-conduit: Discord Bridge',
-            type: ModuleType.CORTEX,
-            phase: 'soul',
-            order: 15,
-            description: 'Let your VTuber read, listen, and participate directly in Discord guilds!',
-            configSchema: {
-              fields: {
-                botToken: { label: 'Discord Bot Token Credential', type: 'password', default: '' },
-                guildId: { label: 'Target Guild ID (Server Network)', type: 'text', default: '' },
-                voiceChannelId: { label: 'Automated Stream Voice Lounge (Channel ID)', type: 'text', default: '' }
-              }
-            }
-          },
-          run: async (input: string, state: any, context: any) => ({ ...context })
-        },
-        {
-          metadata: {
-            id: 'twitter_bridge',
-            name: 'yui-conduit: Twitter Bridge',
-            type: ModuleType.CORTEX,
-            phase: 'soul',
-            order: 16,
-            description: 'Allow your digital vtuber agent to self-publish replies and scrape/quote timeline tweets automatically!',
-            configSchema: {
-              fields: {
-                apiKey: { label: 'Consumer Key API (X Account)', type: 'text', default: '' },
-                apiSecret: { label: 'Consumer Secret API', type: 'password', default: '' },
-                accessToken: { label: 'Access Token', type: 'text', default: '' },
-                accessTokenSecret: { label: 'Access Token Secret', type: 'password', default: '' }
-              }
-            }
-          },
-          run: async (input: string, state: any, context: any) => ({ ...context })
-        },
-        {
-          metadata: {
             id: 'mcp_servers',
             name: 'yui-conduit: MCP Server Integration',
             type: ModuleType.CORTEX,
@@ -472,14 +371,7 @@ export function initializeCortexModules(): Promise<void> {
         NSFWGlossaryModule,
         PromptManagerModule, PlanningModule, ParallelStreamerModule, OutputRendererModule,
         ToolExecutorModule, TTSSelectorModule, SubAgentDelegationModule, YuiVisionModule, L2DExpressionTranslatorModule, McpBridgeModule,
-        YUIAGICoreModule, WeatherNewsEmpathyModule, TopDownExecutiveControlModule, SubconsciousMonologueModule,
-        SpontaneousProactiveModule, SoulDriftModule, SomaticSensorGroundingModule, SelfAwarenessMirrorModule,
-        ProactiveVolitionModule, NeuroSymbolicModule, MicroCognitiveSynthesizer, MemoryResonanceModule,
-        MemoryConsolidationModule, HighOrderMetacognitionModule, DreamModule, ContinuousLearningMemoryModule,
-        CognitiveReflexModule, CognitiveIntegrityGuardianModule, CognitiveHeuristicsModule, CircadianRhythmModule,
-        AdaptiveLearningModule, AbstractReasoningModule, MetacognitionReflectModule, SelfAwarenessReflectModule,
-        DiaryModule, LifeSimulationModule, FeedbackLoopModule, ConfidenceEstimatorModule, UserModelModule, MemoryRetentionModule, AfterActionReviewModule, GoalDecompositionModule, GoalProposalModule,
-        SkillsContextModule,
+        MemoryConsolidationModule, DreamModule, SkillsContextModule,
         LocalProvider, GeminiProvider, CustomProvider, AnthropicProvider, OpenAIProvider,
         OfficialChatProvider, OpenRouter, OfficialSpeechTTS, ElevenLabsTTS, WebSpeechTTS,
         OpenRouterTTS, OfficialStreamingSpeechTTS, CustomAPITTS, GeminiTTS,

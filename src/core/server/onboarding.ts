@@ -373,8 +373,6 @@ try {
   if (!configData.provider) configData.provider = "gemini";
   if (!configData.gemini) configData.gemini = {};
   if (!configData.telegram_bridge) configData.telegram_bridge = {};
-  if (!configData.discord_bridge) configData.discord_bridge = {};
-  if (!configData.twitter_bridge) configData.twitter_bridge = {};
   if (!configData.elevenlabs) configData.elevenlabs = {};
   if (!configData["modular-settings"]) configData["modular-settings"] = {};
   if (!configData.debug) configData.debug = { requestLogging: false };
@@ -504,12 +502,6 @@ try {
       if (!configData.telegram_bridge) configData.telegram_bridge = {};
       configData.telegram_bridge.botToken = askSync("Telegram Bot Token (leave empty if not used)", configData.telegram_bridge.botToken);
 
-      if (!configData.discord_bridge) configData.discord_bridge = {};
-      configData.discord_bridge.botToken = askSync("Discord Bot Token (leave empty if not used)", configData.discord_bridge.botToken);
-
-      if (!configData.twitter_bridge) configData.twitter_bridge = {};
-      configData.twitter_bridge.apiKey = normalizeApiKeyInput(askSync("Twitter/X API Key (leave empty if not used)", configData.twitter_bridge.apiKey));
-
       // -------------------------------------------------------------
       // STEP 5: AGNOSTIC TUNNELING PROXY
       // -------------------------------------------------------------
@@ -567,8 +559,6 @@ try {
   if (!configData.log_level) configData.log_level = "warn";
   if (!configData.gemini) configData.gemini = {};
   if (!configData.telegram_bridge) configData.telegram_bridge = {};
-  if (!configData.discord_bridge) configData.discord_bridge = {};
-  if (!configData.twitter_bridge) configData.twitter_bridge = {};
   if (!configData.elevenlabs) configData.elevenlabs = {};
   if (!configData["modular-settings"]) configData["modular-settings"] = {};
   if (!configData.debug) configData.debug = { requestLogging: false };

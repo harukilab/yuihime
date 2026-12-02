@@ -5,7 +5,6 @@ import { CognitiveScheduler } from "./CognitiveScheduler.js";
 import { PromptRegistry } from "../PromptRegistry.js";
 import { SettingsManager } from "./settings.js";
 import { broadcastToWS } from "../server/apiRouter.js";
-import { activeDiscordClient } from "../server/discord.js";
 import { activeTelegramBot } from "../server/telegram.js";
 import { GlobalOutputDeduplicator } from "./GlobalOutputDeduplicator.js";
 import { Kernel } from "../kernel/core.js";
@@ -605,40 +604,7 @@ export class MultiChannelQueue {
               } catch (tgErr: any) {
                 console.error(`[QUEUE_BG_WORKER_ERR] [ID: ${pending.id}] Failed to send Telegram response:`, tgErr.message || tgErr);
               }
-            } else if (pending.context_id.startsWith("dc_")) {
-             const channelId = pending.context_id.replace("dc_", "");
-              try {
-                if (dedup.isDuplicate(reply, pending.context_id)) {
-                  console.log(`[GLOBAL_DEDUP] Skipping duplicate Discord reply for ${pending.sender_name} (${pending.context_id}).`);
-                } else {
-                  dedup.markSent(reply, pending.context_id);
-                  if (activeDiscordClient) {
-                    const channel = await activeDiscordClient.channels.fetch(channelId);
-                    if (channel && channel.isTextBased()) {
-                      const delayedReply = reply;
-                      await (channel as any).send(delayedReply);
-                      console.log(`[QUEUE_BG_WORKER_SEND] [ID: ${pending.id}] Successfully sent reply to Discord Channel ID: ${channelId}`);
-                    }
-                  } else {
-                    console.warn(`[QUEUE_BG_WORKER_WARN] [ID: ${pending.id}] Discord Bot offline when reply ready. Cognitive memory remains saved in database.`);
-                  }
-                }
-
-                // Broadcast the delayed discord response to connected web UIs
-                try {
-                  broadcastToWS({
-                   type: "remote_response_sent",
-                   data: {
-                     reply: reply,
-                     channel: pending.chat_type,
-                     contextId: pending.context_id
-                   }
-                 });
-               } catch (e) {}
-             } catch (dcErr: any) {
-               console.error(`[QUEUE_BG_WORKER_ERR] [ID: ${pending.id}] Failed to send Discord response:`, dcErr.message || dcErr);
-             }
-           } else {
+            } else {
              if (dedup.isDuplicate(reply, pending.context_id)) {
                console.log(`[GLOBAL_DEDUP] Skipping duplicate local output for ${pending.sender_name} (${pending.context_id}).`);
              } else {
@@ -1154,7 +1120,7 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
               type: "remote_response_sent",
               data: {
                 reply: reply,
-                channel: chatType.toLowerCase().includes("telegram") ? "Telegram" : (chatType.toLowerCase().includes("discord") ? "Discord" : "Live Chat")
+                channel: chatType.toLowerCase().includes("telegram") ? "Telegram" : "Live Chat"
               }
             };
 
@@ -1194,22 +1160,6 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
                       console.error("[PROACTIVE_ENGINE_TELEGRAM_ERR] Failed to send to Telegram:", tgErr.message);
                     }
                   }
-
-                   // 3. Dispatch to Discord if it originated from Discord
-                   if (contextId.startsWith("discord_")) {
-                     const channelId = contextId.split("|")[0].replace("discord_", "");
-                     try {
-                       if (activeDiscordClient) {
-                         const channel = await activeDiscordClient.channels.fetch(channelId);
-                         if (channel && typeof (channel as any).send === 'function') {
-                           await (channel as any).send(reply);
-                           console.log(`[PROACTIVE_ENGINE_DISCORD] Successfully sent proactive message to Discord Channel: ${channelId}`);
-                         }
-                       }
-                     } catch (dcErr: any) {
-                       console.error("[PROACTIVE_ENGINE_DISCORD_ERR] Failed to send to Discord:", dcErr.message);
-                     }
-                   }
                 }
               }
 
@@ -1320,24 +1270,6 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
                 }
               } catch (tgErr: any) {
                 console.error(`[QUEUE_RESUME_ERR] Failed to send Telegram message:`, tgErr.message);
-              }
-            } else if (contextId.startsWith("discord_")) {
-              const channelId = contextId.split("|")[0].replace("discord_", "");
-              try {
-                if (globalDedup.isDuplicate(reply, contextId)) {
-                  console.log(`[GLOBAL_DEDUP] Skipping duplicate resumed Discord reply for task ${task.taskId}.`);
-                } else {
-                  globalDedup.markSent(reply, contextId);
-                  if (activeDiscordClient) {
-                    const channel = await activeDiscordClient.channels.fetch(channelId);
-                    if (channel && channel.isTextBased()) {
-                      await (channel as any).send(reply);
-                      console.log(`[QUEUE_RESUME_SEND] Sent Discord message to channel ${channelId}`);
-                    }
-                  }
-                }
-              } catch (dcErr: any) {
-                console.error(`[QUEUE_RESUME_ERR] Failed to send Discord message:`, dcErr.message);
               }
             } else {
               if (globalDedup.isDuplicate(reply, contextId)) {

@@ -5,30 +5,24 @@ import { genId } from '@shared/core/idGen';
 
 const manifest = {
   "id": "send_message",
-  "name": "Universal Dispatcher",
-  "description": "Send alerts or cross-platform messages. Telegram delivery is real; Discord and Webhook targets are simulated (logged only).",
-  "version": "1.1.0",
+  "name": "Telegram Dispatcher",
+  "description": "Send outbound Telegram messages to a resolved user or chat ID.",
+  "version": "1.2.0",
   "type": "TOOL",
   "order": 201,
   "configSchema": {
-    "fields": {
-      "discordWebhookUrl": {
-        "type": "password",
-        "label": "Discord Webhook URL",
-        "default": ""
-      }
-    }
+    "fields": {}
   },
   "parameters": {
     "type": "object",
     "properties": {
       "platform": {
         "type": "string",
-        "enum": ["discord", "webhook", "telegram"],
-        "description": "Target platform. telegram delivers for real; discord/webhook are simulated (logged only)"
+        "enum": ["telegram"],
+        "description": "Target platform (telegram)."
       },
       "message": { "type": "string", "description": "Content of the message to send" },
-      "recipient": { "type": "string", "description": "The Telegram username (e.g. 'zeropride'), perceived name, real name, or raw chat ID. If empty and platform is telegram, Yui will automatically look up the active talker's linked Telegram profile in her social memory/identities database." },
+      "recipient": { "type": "string", "description": "The Telegram username (e.g. 'zeropride'), perceived name, real name, or raw chat ID. If empty, Yui will automatically look up the active talker's linked Telegram profile in her identities database." },
       "priority": { "type": "string", "enum": ["low", "normal", "high"], "description": "Urgency level" }
     },
     "required": ["platform", "message"]
@@ -177,7 +171,6 @@ export const MessagingTool: ToolModule = {
   metadata: manifest as any,
   execute: async (args: any, context?: any) => {
     try {
-      const config = await SystemRegistry.getConfig('send_message');
       console.log(`[MessagingTool] Processing ${args.platform} dispatch request...`);
 
       if (args.platform === 'telegram') {
@@ -264,15 +257,9 @@ export const MessagingTool: ToolModule = {
         };
       }
 
-      // Maintain legacy mock behaviors for Discord, Webhook as requested
-      console.log(`[MessagingTool] Sending ${args.platform} message. Targeted Webhook: ${config.discordWebhookUrl ? 'Configured' : 'Missing'}`);
-      
       return {
-        success: true,
-        platform: args.platform,
-        timestamp: new Date().toISOString(),
-        messageId: genId(9),
-        status: "Queued for delivery (Mock platform)"
+        success: false,
+        error: `Unsupported platform "${args.platform}". Only "telegram" is supported.`
       };
     } catch (error: any) {
       return { success: false, error: error.message };

@@ -143,46 +143,6 @@ export function useAppEffects(
     }
   }, [s.isReallySpeaking, s.pendingPrompt]);
 
-  // Stream state/memory events to daemon
-  useEffect(() => {
-    const isStreamMode = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('mode') === 'stream';
-    if (isStreamMode) return;
-
-    const timer = setTimeout(() => {
-      fetch('/api/stream/events', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          type: 'state_update',
-          data: {
-            state: s.state,
-            activeSubtitle: s.activeSubtitle,
-            typedSubtitle: s.typedSubtitle,
-            isSubtitleTyping: s.isSubtitleTyping,
-            animations: s.animations
-          }
-        })
-      }).catch(() => {});
-    }, 150);
-
-    return () => clearTimeout(timer);
-  }, [s.state, s.activeSubtitle, s.typedSubtitle, s.isSubtitleTyping, s.animations]);
-
-  useEffect(() => {
-    const isStreamMode = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '').get('mode') === 'stream';
-    if (isStreamMode || s.memories.length === 0) return;
-
-    const lastMemory = s.memories[s.memories.length - 1];
-    fetch('/api/stream/events', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'memory_update',
-        data: lastMemory
-      })
-    }).catch(() => {});
-  }, [s.memories]);
-
   // Tool execution observation
   useEffect(() => {
     ToolService.onExecute((toolName: string, success: boolean, result: any) => {
