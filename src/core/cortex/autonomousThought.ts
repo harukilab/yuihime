@@ -1,7 +1,6 @@
 import { StorageService } from '@shared/drivers/storage';
 import { LearningEngine } from '../learning';
 import type { Cortex } from '../cortex';
-import { getTzOffsetHours, localDaypart } from '../utils/dualClock.js';
 
 /**
  * Executes a self-directed background thinking cycle (Cortex Background Loop).
@@ -112,50 +111,7 @@ export async function executeCortexSelfDirectedThought(cortex: Cortex): Promise<
      await StorageService.saveAgentState({ status: 'idle' });
   }
 
-  // Fetch dynamic configuration for spontaneous proactive
-  const spConfig = settings?.['spontaneous-proactive'] || settings?.agent || {};
-  const enableSpontaneousSpam = spConfig.enableSpontaneousSpam !== undefined ? !!spConfig.enableSpontaneousSpam : false;
-
-  if (!enableSpontaneousSpam) {
-    return; // Stop triggering spontaneous messages if disabled by the user
-  }
-
-  const idleDurationThreshold = Number(spConfig.idleDurationThreshold || spConfig.proactiveIdleTimeout || 600);
-  const cooldownInterval = Number(spConfig.cooldownInterval || 1800);
-  const triggerChance = Number(spConfig.probabilisticTriggerChance || spConfig.proactiveChance || 0.10);
-
-  // If the last speaker is an agent, apply the cooldownInterval silence limit instead of idleDurationThreshold
-  const isLastSpeakerAgent = lastMemory && (lastMemory.speaker === 'agent' || lastMemory.speaker === 'Yui');
-  const requiredSilence = isLastSpeakerAgent ? cooldownInterval : idleDurationThreshold;
-
-  if (silentDurationSeconds > requiredSilence) {
-     console.log(`[CORTEX_BG_LOOP] Autonomous pulse detected ${Math.round(silentDurationSeconds)}s of silence. Required threshold: ${requiredSilence}s`);
-     
-     const loneliness = state.mood.loneliness !== undefined ? state.mood.loneliness : 15;
-     const playfulness = state.mood.playfulness !== undefined ? state.mood.playfulness : 30;
-     
-     if (loneliness > 45 || playfulness > 60 || Math.random() <= triggerChance) {
-       console.log(`[CORTEX_BG_LOOP] Triggers autonomous message initiative! Loneliness: ${loneliness}, Playfulness: ${playfulness}, Trigger Chance: ${triggerChance}`);
-       
-        const timeOfDay = localDaypart(getTzOffsetHours());
-
-       const capabilities = await StorageService.getCapabilities();
-       const dreams = await StorageService.getDreams();
-       const strategies = await StorageService.getStrategies();
-       const identities = await StorageService.getIdentities();
-       
-       const innerImpulsePrompt = `[AUTONOMOUS_IMPULSE]: The current physical timeframe matches: ${timeOfDay}. You have been left idle by the user for ${Math.round(silentDurationSeconds)} seconds. Your active subconscious is loaded with high levels of loneliness (${Math.round(loneliness)}%) or playfulness (${Math.round(playfulness)}%). You are highly motivated to proactively nudge or check in on the user with your signature Yuihime voice, without fabricating any fictional environment tags. STRICTLY FORBIDDEN from hallucinating or dreaming up fake roleplay contexts (such as pretending you are currently 'sitting in a cafe', 'walking in a fake park', or doing imaginary physical actions). Instead, limit your nudge to a sweet greeting, inquiring about their well-being, expressing playful frustration/longing, or recalling actual topics from past chat history recorded in your memories!`;
-
-       await cortex.think(
-          innerImpulsePrompt,
-          memories,
-          dreams,
-          capabilities,
-          state,
-          strategies,
-          "System",
-          identities
-       );
-     }
-  }
+  // Proactive messages are handled centrally by MultiChannelQueue's staged
+  // impulse engine (it owns delivery, wake-up, and per-stage dedup). Keeping a
+  // second trigger here would duplicate LLM calls and messages.
 }

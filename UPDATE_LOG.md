@@ -1,6 +1,33 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.412] - 2026-12-04
+### Feature: Staged proactive silence check-ins (3h/12h/1d/2d/3d)
+- MultiChannelQueue now escalates proactive impulses through configurable idle stages (default 3h, 12h, 1d, 2d, 3d), one self-chosen check-in per reached stage per idle session, tracked via MAX(timestamp) proactive events so skipped stages can still fire later.
+- Sleeping no longer blocks a due stage: NeuralInterface wakes the agent and the impulse is framed as an internal urge with stage-specific guidance (light check-in to dramatic-but-sweet longing), never a canned system broadcast.
+- Removed the legacy duplicate spontaneous branch in autonomousThought, added the idleStages config field to spontaneous-proactive, aligned GiftiaRelationSection defaults (off) and copy, and disabled the 2-minute web idle monologue that conflicted with staged escalation.
+- Verified parseProactiveIdleStages/proactiveStageFor with a tsx harness: dedup, sorting, stage boundaries, and default fallback all pass.
+
+
+## [4.411] - 2026-12-04
+### Fix: Fix yui-pool.sh section reset crash
+- json.dump was called with three positional args in 'reset <section>', so section resets printed success but left key_pool_state.json untouched; oversized signatures corrected.
+
+
+## [4.410] - 2026-12-03
+### Feature: Web playback for Piper TTS with browser fallback
+- SpeechService.speak now POSTs /api/tts/piper (mood + tone) and plays the WAV through the existing analyser/tick loop, so subtitles, mouth flaps, and volume events stay synced to real audio.
+- Automatic fallback to speechSynthesis when Piper is unavailable (missing model, HTTP error, blocked playback); explicit none_speech stays silent.
+- New Piper (Offline Neural) voice card in Settings > Providers > Speech; default browser voice routes through Piper first.
+
+
+## [4.409] - 2026-12-03
+### Feature: Offline Piper TTS with mood-driven prosody mapping
+- New /api/tts/piper (GET/POST) synthesizes WAV offline via piper-tts with id_ID-news_tts model; supports length/noise/silence/volume and ffmpeg pitch shift.
+- mapMoodToPiper maps mood vectors (joy, sadness, anger, loneliness, playfulness...) and tone pitch/speed to Piper params; presets: neutral, joy, happy, cute, sad, lonely, angry, tsundere, calm.
+- Piper binary/model overridable via PIPER_BIN and PIPER_MODEL; models stored in ~/.yuihime/models/piper.
+
+
 ## [4.408] - 2026-12-03
 ### Fix: Remote replies hidden in web chat feed, subtitle and TTS
 - remote_response_sent/remote_message_received were prefixed with [Yui - channel] / [channel], which addLog classifies as system logs, so LLM replies from live ingest and Telegram never reached the chat feed.

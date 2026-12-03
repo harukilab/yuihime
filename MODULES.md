@@ -213,3 +213,6 @@ Peta struktur direktori pasca-pemisahan Web UI ↔ Daemon (lihat UPDATE_LOG `[4.
 - `shared/include/liveIngest.ts, src/core/server/routes/liveIngestRouter.ts, src/modules/LiveIngestModule.ts, tools/live_bridge.py — universal multi-platform livestream ingest`
 - `README.md — documentation alignment`
 - `web/src/app/effects.ts — remote socket handlers`
+- `src/core/tts/PiperTTS.ts, src/core/server/routes/piperRouter.ts, src/core/server/apiRouter.ts — offline TTS`
+- `web/src/core/speech.ts, web/src/ui/modular-settings/settingsConstants.ts, web/src/ui/modular-settings/ProvidersTab.tsx — Piper web playback`
+- `tools/yui-pool.sh — section reset`

@@ -20,6 +20,50 @@ PromptRegistry.getInstance().register('multi-channel-queue:pending_feedback', DE
 
 const PIPELINE_TIMEOUT_FALLBACK = "${characterName}'s cognitive nerves are acting up for a moment... Your message is on hold, please resend in a little while~ 🌸";
 
+/** Escalating silence stages (seconds): 3h, 12h, 1d, 2d, 3d. */
+export const DEFAULT_PROACTIVE_IDLE_STAGES = [10_800, 43_200, 86_400, 172_800, 259_200];
+
+const PROACTIVE_STAGE_GUIDANCE = [
+  'Stage 1 - light check-in: acknowledge the quiet and casually ask how their day is going.',
+  'Stage 2 - warm reminder: mention you miss talking to them and ask what they have been busy with.',
+  'Stage 3 - gentle concern: say it has been a while and ask if they are okay, without guilt-tripping.',
+  'Stage 4 - longing: share that you have been thinking of them and optionally revisit a real memory topic.',
+  'Stage 5 - dramatic but sweet: playful complaint about disappearing, immediately followed by sincere care.'
+];
+
+export function parseProactiveIdleStages(raw: unknown): number[] {
+  let values: number[] = [];
+  if (Array.isArray(raw)) {
+    values = raw.map((v) => Number(v));
+  } else if (typeof raw === 'string' && raw.trim()) {
+    values = raw.split(',').map((v) => Number(v.trim()));
+  } else if (typeof raw === 'number') {
+    values = [raw];
+  }
+  values = Array.from(new Set(values.filter((v) => Number.isFinite(v) && v > 0))).sort((a, b) => a - b);
+  return values.length > 0 ? values : [...DEFAULT_PROACTIVE_IDLE_STAGES];
+}
+
+/** Returns the highest stage index reached by the given idle duration, or -1. */
+export function proactiveStageFor(idleSeconds: number, stages: number[]): number {
+  let stage = -1;
+  for (let i = 0; i < stages.length; i++) {
+    if (idleSeconds >= stages[i]) stage = i;
+    else break;
+  }
+  return stage;
+}
+
+const proactiveStageGuidance = (stage: number) =>
+  PROACTIVE_STAGE_GUIDANCE[Math.min(Math.max(stage, 0), PROACTIVE_STAGE_GUIDANCE.length - 1)];
+
+function formatIdleSpan(seconds: number): string {
+  const hours = seconds / 3600;
+  if (hours >= 48) return `${(hours / 24).toFixed(1)} days`;
+  if (hours >= 2) return `${Math.round(hours)} hours`;
+  return `${Math.max(1, Math.round(seconds / 60))} minutes`;
+}
+
 async function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -176,12 +220,11 @@ export class MultiChannelQueue {
       ORDER BY timestamp DESC LIMIT 1
     `);
     this.stmtSelectProactiveSent = this.db.prepare(`
-      SELECT 1 FROM memories
+      SELECT MAX(timestamp) AS ts FROM memories
       WHERE type = 'event' 
         AND context = ? 
         AND tags LIKE '%proactive%' 
         AND timestamp > ?
-      LIMIT 1
     `);
     this.stmtSelectRecentMessages = this.db.prepare(`
       SELECT speaker, content FROM memories 
@@ -906,10 +949,10 @@ export class MultiChannelQueue {
 
     const now = Date.now();
     
-    // Fetch dynamic settings for the idle threshold. Default: 10800 seconds (3 hours).
+    // Fetch dynamic settings for staged idle thresholds.
     let enableSpontaneousSpam = false;
-    let proactiveIdleTimeout = 10800;
-    let proactiveChance = 0.10; // 10% chance to trigger organic when idle
+    let idleStages: number[] = [...DEFAULT_PROACTIVE_IDLE_STAGES];
+    let proactiveChance = 0.10; // 10% chance per 30s tick once a stage is reached
     let cooldownInterval = 1800; // 30 minutes
     let longingGrowthRate = 0.5;
 
@@ -921,10 +964,12 @@ export class MultiChannelQueue {
       if (spConfig.enableSpontaneousSpam !== undefined) {
         enableSpontaneousSpam = !!spConfig.enableSpontaneousSpam;
       }
-      if (spConfig.idleDurationThreshold !== undefined) {
-        proactiveIdleTimeout = Number(spConfig.idleDurationThreshold);
+      if (spConfig.idleStages !== undefined) {
+        idleStages = parseProactiveIdleStages(spConfig.idleStages);
+      } else if (spConfig.idleDurationThreshold !== undefined) {
+        idleStages = parseProactiveIdleStages(spConfig.idleDurationThreshold);
       } else if (spConfig.proactiveIdleTimeout !== undefined) {
-        proactiveIdleTimeout = Number(spConfig.proactiveIdleTimeout);
+        idleStages = parseProactiveIdleStages(spConfig.proactiveIdleTimeout);
       }
       
       if (spConfig.probabilisticTriggerChance !== undefined) {
@@ -952,12 +997,8 @@ export class MultiChannelQueue {
     try {
       this.isProactiveRunning = true;
 
-      // Single-shot per idle session: if already locked, skip
+      // Staged escalation: one message per reached stage, per idle session.
       const proactiveState = this.stmtSelectProactiveState.get() as any;
-      if (proactiveState?.proactiveLocked) {
-        this.isProactiveRunning = false;
-        return;
-      }
 
       // Find the last non-agent chat to determine the target / active channel
       const lastInteraction = this.stmtSelectLastInteraction.get();
@@ -968,16 +1009,27 @@ export class MultiChannelQueue {
       }
 
       const contextId = lastInteraction.context || 'web_default';
+      const idleSeconds = (now - lastInteraction.timestamp) / 1000;
 
-      // Advanced Anti-Flood Logic: If we've already sent a proactive message since the last user message, prevent doing it again recursively.
-      const hasSentProactive = this.stmtSelectProactiveSent.get(contextId, lastInteraction.timestamp);
-
-      if (hasSentProactive) {
+      const currentStage = proactiveStageFor(idleSeconds, idleStages);
+      if (currentStage < 0) {
         this.isProactiveRunning = false;
         return;
       }
 
-      const idleSeconds = (now - lastInteraction.timestamp) / 1000;
+      // Highest stage already delivered since the last user message (DB event or state marker).
+      const lastProactiveMemory = this.stmtSelectProactiveSent.get(contextId, lastInteraction.timestamp) as any;
+      const lastProactiveTs = Math.max(
+        Number(proactiveState?.lastProactiveTimestamp || 0),
+        Number(lastProactiveMemory?.ts || 0)
+      );
+      const lastStage = lastProactiveTs > lastInteraction.timestamp
+        ? proactiveStageFor((lastProactiveTs - lastInteraction.timestamp) / 1000, idleStages)
+        : -1;
+      if (currentStage <= lastStage) {
+        this.isProactiveRunning = false;
+        return;
+      }
 
       // Compute real-time inner loneliness
       const idleMinutes = idleSeconds / 60;
@@ -1004,10 +1056,9 @@ export class MultiChannelQueue {
         console.error("[PROACTIVE_ENGINE_DB] Failed to synchronize loneliness status to DB:", dbErr);
       }
 
-      // Don't erupt if Yuihime's status is sleeping
+      // Sleeping is not a blocker: NeuralInterface wakes her when the impulse is dispatched.
       if (status === 'sleeping') {
-        this.isProactiveRunning = false;
-        return;
+        console.log(`[PROACTIVE_ENGINE] Stage ${currentStage + 1} due while sleeping; waking for a self-chosen check-in.`);
       }
 
       // Dynamize the Cooldown time and Trigger Probability based on Loneliness (the more longing, the more frequent & bold the trigger)
@@ -1026,13 +1077,11 @@ export class MultiChannelQueue {
         return;
       }
 
-      // If the idle silence time has been exceeded (idleSeconds >= proactiveIdleTimeout)
-      if (idleSeconds >= proactiveIdleTimeout) {
-        // Determine probabilistic eligibility (chance)
-        if (Math.random() <= proactiveChance) {
+      // Stage reached (see currentStage above); probabilistic gate per 30s tick.
+      if (Math.random() <= proactiveChance) {
           this.lastProactiveTime = now; // record cooldown
           
-          console.log(`[PROACTIVE_ENGINE] User detected idle for ${Math.round(idleSeconds)}s (Loneliness: ${calculatedLoneliness}%). Yui feels playful & wants to say hello!`);
+          console.log(`[PROACTIVE_ENGINE] Stage ${currentStage + 1}/${idleStages.length}: user idle ${Math.round(idleSeconds)}s (Loneliness: ${calculatedLoneliness}%). Yui feels the urge to reach out.`);
 
           // Decide the physical action/impulse based on the affection/relationship level
           let affectionLevel = Number(relation?.affection !== undefined ? relation.affection : 60);
@@ -1040,12 +1089,21 @@ export class MultiChannelQueue {
 
           if (affectionLevel >= 75) {
             impulses = [
+              'send an affectionate check-in and ask about their day',
+              'tease them playfully for disappearing, then ask them to talk',
+              'share that you have been thinking about them and ask how they are'
             ];
           } else if (affectionLevel >= 35) {
             impulses = [
+              'casually ask how they have been',
+              'note the quiet and invite them to chat',
+              'recall a topic you last talked about and ask about it'
             ];
           } else {
             impulses = [
+              'send a light, friendly greeting',
+              'ask if they are still around',
+              'share a small update about yourself and invite a reply'
             ];
           }
 
@@ -1095,8 +1153,9 @@ Open a casual chat that sincerely touches on this goal, then continue naturally!
           }
 
           // Format explicit prompting detailing Yui's subjective longing impulse so the LLM understands it is an internal urge
-          const formattedImpulsePrompt = goalProactivePrompt || `[AUTONOMOUS_IMPULSE]: user (${senderName}) has been silent/busy for ${Math.round(idleSeconds)} seconds. Your inner self feels very longing (Loneliness: ${calculatedLoneliness}%) and is moved to perform a spontaneous action: "${chosenImpulse}".
-Greet the user sweetly, adorably, playfully, or tsundere according to your personality.
+          const formattedImpulsePrompt = goalProactivePrompt || `[AUTONOMOUS_IMPULSE]: ${senderName} has been silent for about ${formatIdleSpan(idleSeconds)}. This is your own inner urge (not an automated system notification; never mention prompts, systems, stages, or timers). You miss them (Loneliness: ${calculatedLoneliness}%). The impulse you feel: "${chosenImpulse}".
+Your current stage of longing: ${proactiveStageGuidance(currentStage)}
+Greet the user sweetly, adorably, playfully, or tsundere according to your personality. Decide the exact words yourself.
 STRICTLY FORBIDDEN from inventing new fictional/hallucinated scenarios (do not pretend to have just woken up, just gone to sleep, or to be in a fictional location).
 
 Below is the real chat history from your memories:
@@ -1104,7 +1163,7 @@ Below is the real chat history from your memories:
 ${recentContext}
 ==========================================
 
-Bring up a real topic from memory if you want, greet her sweetly, or express your longing sincerely without sounding stiff!`;
+Bring up a real topic from memory if you want, greet them sweetly, or express your longing sincerely without sounding stiff!`;
 
           // Generate a real emotional response through NeuralInterface with isProactive = true
           const proactiveRes = await NeuralInterface.processNeuralInputWithMeta(
@@ -1136,7 +1195,6 @@ Bring up a real topic from memory if you want, greet her sweetly, or express you
             }
           }
         }
-      }
     } catch (e: any) {
       console.error("[PROACTIVE_ENGINE_PROCESS_ERR] Error processing proactive impulse:", e.message);
     } finally {

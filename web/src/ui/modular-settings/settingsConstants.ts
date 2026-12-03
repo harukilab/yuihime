@@ -26,6 +26,7 @@ export const REGISTERED_PROVIDERS_STATIC_DATA = [
   { id: 'none_speech', tab: 'speech', name: 'None', desc: 'No vocal audio output synthesis.', pricing: 'free', deployment: 'local', icon: VolumeX, url: 'none' },
   { id: 'official_speech', tab: 'speech', name: 'Official Speech Provider', desc: 'Local TTS inference module.', pricing: 'free', deployment: 'local', icon: Volume2, url: 'local/speech' },
   { id: 'official_streaming_speech', tab: 'speech', name: 'Official Streaming Speech', desc: 'Low-latency streaming local TTS.', pricing: 'free', deployment: 'local', icon: Volume2, url: 'local/streaming' },
+  { id: 'piper', tab: 'speech', name: 'Piper (Offline Neural)', desc: 'Server-side piper-tts voice with mood-mapped prosody. No network or API key.', pricing: 'free', deployment: 'local', icon: Volume2, url: '/api/tts/piper' },
   { id: 'gemini_speech', tab: 'speech', name: 'Google Gemini Speech', desc: 'Google Gemini emotive vocal rendering.', pricing: 'free', deployment: 'cloud', icon: Radio, url: 'ai.google.dev' },
   { id: 'openai_speech', tab: 'speech', name: 'OpenAI Speech', desc: 'OpenAI TTS-1 and TTS-1-HD voices.', pricing: 'paid', deployment: 'cloud', icon: Radio, url: 'api.openai.com' },
   { id: 'elevenlabs', tab: 'speech', name: 'ElevenLabs', desc: 'High-fidelity ElevenLabs voice synthesis.', pricing: 'paid', deployment: 'cloud', icon: Volume2, url: 'elevenlabs.io' },

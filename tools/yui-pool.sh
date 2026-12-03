@@ -70,7 +70,7 @@ import json,sys
 p=sys.argv[1]; sec=sys.argv[2]
 d=json.load(open(p))
 d[sec]={}
-json.dump(d,open(p),"w")
+json.dump(d, open(p, "w"))
 PY
     fi
   }

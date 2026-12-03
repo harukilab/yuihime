@@ -314,7 +314,7 @@ export function useAppState() {
   const [streamEvents, setStreamEvents] = useState<any[]>([]);
   const [lastInteractionTime, setLastInteractionTime] = useState(Date.now());
   const [sleepModeEnabled, setSleepModeEnabled] = useState(true);
-  const [idleMonologueEnabled, setIdleMonologueEnabled] = useState(true);
+  const [idleMonologueEnabled, setIdleMonologueEnabled] = useState(false);
   const [llmStreamingEnabled, setLlmStreamingEnabled] = useState(() => {
     return safeLocalStorage.parseJSON('yuihime_llm_streaming_enabled', true);
   });

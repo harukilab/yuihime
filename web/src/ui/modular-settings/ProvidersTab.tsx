@@ -731,7 +731,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
               } as any;
             }
             
-            const isOptionalKeyProvider = ['local', 'browser_speech', 'browser_hearing', 'ollama', 'lmstudio', 'comfyui', 'none_speech'].includes(providerSubpage || '');
+            const isOptionalKeyProvider = ['local', 'browser_speech', 'browser_hearing', 'ollama', 'lmstudio', 'comfyui', 'none_speech', 'piper'].includes(providerSubpage || '');
             const hasCredentials = !!(settings[providerSubpage]?.apiKey || settings[providerSubpage]?.api_key || settings[providerSubpage]?.token) || isOptionalKeyProvider;
 
             const handleValidationPing = async () => {

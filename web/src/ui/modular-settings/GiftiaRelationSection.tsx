@@ -23,7 +23,7 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
 }) => {
   const [localSpontaneousConfig, setLocalSpontaneousConfig] = useState<SpontaneousConfig>(
     initialSpontaneousConfig || {
-      enableSpontaneousSpam: true,
+      enableSpontaneousSpam: false,
       cooldownInterval: 1800,
       probabilisticTriggerChance: 0.10,
     }
@@ -38,7 +38,7 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
         .then((data) => {
           const spConfig = data['spontaneous-proactive'] || {};
           setLocalSpontaneousConfig({
-            enableSpontaneousSpam: spConfig.enableSpontaneousSpam !== undefined ? !!spConfig.enableSpontaneousSpam : true,
+            enableSpontaneousSpam: spConfig.enableSpontaneousSpam !== undefined ? !!spConfig.enableSpontaneousSpam : false,
             cooldownInterval: Number(spConfig.cooldownInterval || 1800),
             probabilisticTriggerChance: Number(spConfig.probabilisticTriggerChance || 0.10)
           });
@@ -234,7 +234,7 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
               <span>Spontaneous Autonomous Initiative</span>
             </div>
             <p className="text-zinc-300 leading-relaxed text-[11px]">
-              <strong className="text-purple-300">Status: RUNNING.</strong> During silence, the AGI Soul computes a longing calculation to spontaneously launch a greeting message.
+              <strong className="text-purple-300">Status: RUNNING.</strong> During silence, the AGI Soul computes a longing calculation and escalates in stages (3h → 12h → 1d → 2d → 3d), waking Yui for a self-chosen check-in greeting.
             </p>
           </div>
         </div>
@@ -252,7 +252,7 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
           <div className="space-y-1 text-left">
             <span className="text-xs font-bold text-rose-300">Enable Spontaneous Playful Messages</span>
             <p className="text-[11px] text-zinc-400 leading-relaxed max-w-lg">
-              Yuihime autonomously bursts out playful inner messages when she detects silence in the chat livestream.
+              When the chat goes quiet, Yuihime wakes with her own inner urge to check in on you — not a canned system broadcast. She escalates in stages as silence grows (3h, 12h, 1d, 2d, 3d).
             </p>
           </div>
           
@@ -274,6 +274,15 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
 
         {localSpontaneousConfig.enableSpontaneousSpam && (
           <div className="space-y-6 pt-2 text-left">
+            {/* Staged Silence Schedule */}
+            <div className="bg-[#07070a]/50 border border-rose-500/10 rounded-2xl p-4 space-y-1.5 text-left">
+              <span className="text-[11px] font-bold text-rose-300">Staged Silence Schedule</span>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                One check-in per reached stage per idle session: <span className="font-mono text-zinc-300">3h → 12h → 1d → 2d → 3d</span>.
+                Stages only advance while you stay silent; any reply resets the schedule.
+              </p>
+            </div>
+
             {/* Probabilities Trigger Chance */}
             <div className="space-y-3 text-left">
               <div className="flex items-center justify-between">
@@ -282,7 +291,7 @@ export const GiftiaRelationSection: React.FC<GiftiaRelationSectionProps> = ({
                   {localSpontaneousConfig.probabilisticTriggerChance === 0 ? "Off" : `${Math.round(localSpontaneousConfig.probabilisticTriggerChance * 100)}%`}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400">Chance that Yuihime takes the initiative to spawn an autonomous chat when she detects silence.</p>
+              <p className="text-[11px] text-zinc-400">Per-stage chance that Yuihime acts on a reached silence stage. If she skips it, the next stage can still trigger later.</p>
               
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                 {[

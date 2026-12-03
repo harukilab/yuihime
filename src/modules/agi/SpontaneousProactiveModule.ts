@@ -63,7 +63,13 @@ export const SpontaneousProactiveModule: CortexModule = {
           type: 'number',
           label: 'Inactivity Threshold (seconds)',
           default: 600,
-          description: 'The period of silence (in seconds) before Yui starts feeling lonely (default is 10 minutes).'
+          description: 'Legacy single threshold. When idleStages is set, the staged schedule takes precedence.'
+        },
+        idleStages: {
+          type: 'string',
+          label: 'Staged Idle Thresholds (seconds, comma-separated)',
+          default: '10800,43200,86400,172800,259200',
+          description: 'Escalating silence checkpoints (default: 3h, 12h, 1d, 2d, 3d). One proactive message per reached stage per idle session.'
         },
         cooldownInterval: {
           type: 'number',

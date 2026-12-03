@@ -29,6 +29,8 @@ export class SpeechService {
   private static dataArray: Uint8Array | null = null;
   private static isAnalyzing: boolean = false;
   private static currentSpokenText: string = "";
+  private static piperAudioUrl: string | null = null;
+  private static speakSeq = 0;
 
   private static tickFrameId: number | null = null;
   private static tickActive: boolean = false;
@@ -394,6 +396,7 @@ export class SpeechService {
     if (!cleanText) return;
 
     this.currentSpokenText = cleanText;
+    const seq = ++this.speakSeq;
     
     // Resume context if needed (browser requires user interaction which we assume happened as this is called via button click or similar)
     if (this.audioContext && this.audioContext.state === 'suspended') {
@@ -433,6 +436,21 @@ export class SpeechService {
     const calculatedPitch = Math.max(0.7, Math.min(1.5, basePitch + joyFactor + stressFactor));
 
     console.log(`[SpeechService] Dynamic Pitch Adjustment: joy=${joy}, stress=${stress} => calculatedPitch=${calculatedPitch.toFixed(3)}`);
+
+    if (providerId === 'none_speech') {
+      this.notify(false);
+      return;
+    }
+
+    // Offline neural voice from the daemon; any failure (missing model, timeout,
+    // playback blocked) falls through to the browser engine below.
+    if (providerId === 'piper' || providerId === 'browser' || providerId === 'browser_speech') {
+      const piperTone: { pitch?: number; speed?: number } = {};
+      if (Number.isFinite(tone?.pitch)) piperTone.pitch = tone!.pitch;
+      if (Number.isFinite(tone?.speed)) piperTone.speed = tone!.speed;
+      const spokenByPiper = await this.speakPiper(cleanText, activeMood, piperTone, seq);
+      if (spokenByPiper || seq !== this.speakSeq) return;
+    }
 
     const ttsSelector = SystemRegistry.getModule<CortexModule>('tts-selector');
 
@@ -560,7 +578,58 @@ export class SpeechService {
     this.synth.speak(utterance);
   }
 
+  private static async speakPiper(
+    text: string,
+    mood: Partial<MoodState> | undefined,
+    tone: { pitch?: number; speed?: number },
+    seq: number
+  ): Promise<boolean> {
+    let url: string | null = null;
+    try {
+      const res = await fetch('/api/tts/piper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, mood, tone })
+      });
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        console.warn(`[SpeechService] Piper TTS unavailable (${res.status})${detail ? `: ${detail.slice(0, 160)}` : ''}`);
+        return false;
+      }
+
+      const blob = await res.blob();
+      if (!blob.size || seq !== this.speakSeq) return false;
+
+      url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.preload = 'auto';
+      this.piperAudioUrl = url;
+      audio.addEventListener('ended', () => this.releasePiperAudio(audio, url!), { once: true });
+
+      await this.analyzeAudioStream(audio);
+      if (seq !== this.speakSeq) {
+        this.releasePiperAudio(audio, url);
+        return false;
+      }
+
+      await audio.play();
+      return true;
+    } catch (err) {
+      console.warn('[SpeechService] Piper synthesis/playback failed, falling back to browser speech:', err);
+      if (url) this.releasePiperAudio(null, url);
+      this.stopAnalysis();
+      return false;
+    }
+  }
+
+  private static releasePiperAudio(audio: HTMLAudioElement | null, url: string) {
+    URL.revokeObjectURL(url);
+    if (this.piperAudioUrl === url) this.piperAudioUrl = null;
+    if (audio && this.activeAudio === audio) this.activeAudio = null;
+  }
+
   static stop() {
+    this.speakSeq++;
     this.synth.cancel();
     if (this.activeAudio) {
       try {
@@ -588,5 +657,9 @@ export class SpeechService {
     this.stopAnalysis();
     this.stopTickLoop();
     this.notify(false);
+    if (this.piperAudioUrl) {
+      URL.revokeObjectURL(this.piperAudioUrl);
+      this.piperAudioUrl = null;
+    }
   }
 }
