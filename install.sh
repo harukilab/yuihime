@@ -7,11 +7,18 @@
 #
 # NOTICE:
 # Skrip ini mengotomatiskan penyiapan dependensi kognitif batin Yuihime,
-# mendukung instalasi Node.js luring/daring, pembangunan aset frontend/backend,
-# kompilasi biner mandiri (single-binary via pkg) serta konfigurasi Systemd service.
+# mendukung instalasi Node.js daring, pembangunan aset frontend/backend,
+# pengemasan portable bundle (dist/) serta konfigurasi Systemd service.
 #
 
 set -e
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR" || exit 1
+
+# Keep the banner version in sync with package.json instead of hardcoding it.
+YUIHIME_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' package.json 2>/dev/null | head -n1)"
+YUIHIME_VERSION="${YUIHIME_VERSION:-unknown}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -22,7 +29,8 @@ MAGENTA='\033[0;35m'
 NC='\033[0;37m'
 BOLD='\033[1m'
 
-clear
+# Some minimal/CI terminals have no TERM set; never let `clear` abort the installer.
+clear 2>/dev/null || true
 echo -e "${CYAN}${BOLD}"
 echo "    ██╗   ██╗██╗   ██╗██╗██╗  ██╗██╗███╗   ███╗███████╗"
 echo "    ╚██╗ ██╔╝██║   ██║██║██║  ██║██║████╗ ████║██╔════╝"
@@ -30,7 +38,7 @@ echo "     ╚████╔╝ ██║   ██║██║█████�
 echo "      ╚██╔╝  ██║   ██║██║██╔══██║██║██║╚██╔╝██║██╔══╝  "
 echo "       ██║   ╚██████╔╝██║██║  ██║██║██║ ╚═╝ ██║███████╗"
 echo "       ╚═╝    ╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝╚═╝     ╚═╝╚══════╝"
-echo -e "   [ Autonomous Cognitive Vtuber Core Setup - v5.82 ]${NC}\n"
+echo -e "   [ Autonomous Cognitive Vtuber Core Setup - v${YUIHIME_VERSION} ]${NC}\n"
 
 echo -e "${BLUE}===============================================================${NC}"
 echo -e "   Skrip Instalasi Otomatis untuk ${BOLD}Arch Linux${NC} dan ${BOLD}Ubuntu / Debian${NC}"
@@ -38,11 +46,25 @@ echo -e "   Direktori Operasi Sasar: ${YELLOW}${BOLD}$(pwd)${NC}"
 echo -e "   System Root Data      : ${YELLOW}${BOLD}\$HOME/.yuihime${NC}"
 echo -e "${BLUE}===============================================================${NC}\n"
 
+# Run a command as root: directly when already root, via sudo otherwise.
+# Containers often run as root without `sudo` installed, so plain `sudo` breaks there.
+as_root() {
+    if [ "$EUID" -eq 0 ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
 check_root_safety() {
     if [ "$EUID" -eq 0 ]; then
-        echo -e "${RED}${BOLD}[ERR] Jangan jalankan skrip ini langsung sebagai ROOT.${NC}"
-        echo -e "      Gunakan pengguna sistem biasa (non-root) yang memiliki hak akses 'sudo'."
-        echo -e "      Pemasangan npm paket di atas root secara langsung dapat merusak hak izin direktori proyek."
+        echo -e "${YELLOW}${BOLD}[WARN] Skrip berjalan sebagai ROOT.${NC}"
+        echo -e "       Disarankan pakai user biasa ber-'sudo' agar izin file proyek tidak jadi milik root."
+        echo -e "       Lanjut dalam 3 detik... (Ctrl+C untuk membatalkan)"
+        sleep 3
+    elif ! command -v sudo >/dev/null 2>&1; then
+        echo -e "${RED}${BOLD}[ERR] 'sudo' tidak ditemukan dan Anda bukan root.${NC}"
+        echo -e "      Pasang sudo atau jalankan sebagai root."
         exit 1
     fi
 }
@@ -67,22 +89,22 @@ install_system_dependencies() {
 
     case "$OS_ID" in
         ubuntu|debian|pop|mint|elementary)
-            echo -e "  » ${YELLOW}Menjalankan pembaruan cache paket APT (${BOLD}sudo apt-get update${YELLOW})...${NC}"
-            sudo apt-get update -y
+            echo -e "  » ${YELLOW}Menjalankan pembaruan cache paket APT (${BOLD}apt-get update${YELLOW})...${NC}"
+            as_root apt-get update -y
             echo -e "  » ${YELLOW}Memasang compiler, curl, git, dan python3...${NC}"
-            sudo apt-get install -y build-essential curl git python3-minimal
+            as_root apt-get install -y build-essential curl git python3-minimal
             ;;
         arch|manjaro|endeavouros)
             echo -e "  » ${YELLOW}Memasang kelompok paket 'base-devel', curl, git, dan python...${NC}"
-            sudo pacman -Syu --needed --noconfirm base-devel curl git python
+            as_root pacman -Sy --needed --noconfirm base-devel curl git python
             ;;
         *)
             echo -e "${YELLOW}[WARN] Distro '${OS_ID}' belum diuji secara formal.${NC}"
             echo -e "       Mencoba memasang alat dasar secara generatif menggunakan manajer paket lokal..."
             if command -v apt-get &> /dev/null; then
-                sudo apt-get update -y && sudo apt-get install -y build-essential curl git python3-minimal
+                as_root apt-get update -y && as_root apt-get install -y build-essential curl git python3-minimal
             elif command -v pacman &> /dev/null; then
-                sudo pacman -S --needed --noconfirm base-devel curl git python
+                as_root pacman -S --needed --noconfirm base-devel curl git python
             else
                 echo -e "${RED}[ERR] Manajer paket tidak didukung. Silakan pasang 'gcc', 'g++', 'make', 'python' manual.${NC}"
                 exit 1
@@ -109,18 +131,22 @@ ensure_modern_nodejs() {
     fi
 
     if [ "$NODE_INSTALLED" = false ]; then
-        echo -e "      Menyiapkan pemasangan Node.js v20 LTS terbaru secara otomatis...\n"
+        echo -e "      Menyiapkan pemasangan Node.js v22 LTS terbaru secara otomatis...\n"
         
         case "$OS_ID" in
             ubuntu|debian|pop|mint|elementary)
-                echo -e "  » ${YELLOW}Mengonfigurasi repositori resmi NodeSource untuk Node.js v20 LTS...${NC}"
-                curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+                echo -e "  » ${YELLOW}Mengonfigurasi repositori resmi NodeSource untuk Node.js v22 LTS...${NC}"
+                if [ "$EUID" -eq 0 ]; then
+                    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+                else
+                    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+                fi
                 echo -e "  » ${YELLOW}Memasang Node.js mutakhir...${NC}"
-                sudo apt-get install -y nodejs
+                as_root apt-get install -y nodejs
                 ;;
             arch|manjaro|endeavouros)
                 echo -e "  » ${YELLOW}Memasang Node.js & npm melalui Arch Extra Repository...${NC}"
-                sudo pacman -S --needed --noconfirm nodejs npm
+                as_root pacman -S --needed --noconfirm nodejs npm
                 ;;
             *)
                 echo -e "${RED}[ERR] Gagal memasang Node.js secara otomatis untuk distro '${OS_ID}'.${NC}"
@@ -136,14 +162,14 @@ ensure_modern_nodejs() {
 
 inject_bashrc_aliases() {
     local BASHRC="$HOME/.bashrc"
-    local PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
     echo -e "\n${CYAN}[EXTRA] Menyuntikkan alias Yuihime ke ${BASHRC}...${NC}"
 
+    # Quote the project path so aliases keep working when the clone path has spaces.
     declare -A ALIAS_MAP=(
-        ["yuihime"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix ${PROJECT_DIR} dev"
-        ["yuihimebuild"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix ${PROJECT_DIR} build:bin"
-        ["yuihimestart"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix ${PROJECT_DIR} start"
+        ["yuihime"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix \"${SCRIPT_DIR}\" dev"
+        ["yuihimebuild"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix \"${SCRIPT_DIR}\" build:bin"
+        ["yuihimestart"]="YUIHIME_SYSTEM_ROOT=\"\$HOME/.yuihime\" npm run --prefix \"${SCRIPT_DIR}\" start"
     )
 
     for alias_name in "${!ALIAS_MAP[@]}"; do
@@ -159,7 +185,7 @@ inject_bashrc_aliases() {
 install_and_build_yuihime() {
     echo -e "\n${CYAN}[4/5] Memulai penyelarasan repositori kognitif Yuihime...${NC}"
 
-    cd "$(dirname "$0")"
+    cd "$SCRIPT_DIR"
 
     echo -e "  » ${YELLOW}Membuat direktori kerja terisolasi di \$HOME/.yuihime/...${NC}"
     mkdir -p "$HOME/.yuihime/data/"
@@ -192,18 +218,30 @@ install_and_build_yuihime() {
     echo -e "  1) ${BOLD}Mode Standard Full-Stack${NC}"
     echo -e "     - Membangun antarmuka web dan runtime hibrida Express."
     echo -e "     - Dijalankan lewat Node.js secara konvensional: 'npm run start'."
-    echo -e "  2) ${BOLD}Mode Standalone Single-Binary Executable (Direkomendasikan)${NC}"
-    echo -e "     - Mengompilasikan seluruh isi proyek menjadi satu modul biner mandiri."
-    echo -e "     - Bekerja tanpa bergantung pada node di sistem sasaran lokal: './bin/yuihime-core-linux'."
+    echo -e "  2) ${BOLD}Mode Portable Bundle (Direkomendasikan)${NC}"
+    echo -e "     - Membangun web + server lalu mengemas bundle portabel di folder 'dist/'."
+    echo -e "     - Menyertakan CLI 'dist/tools/yuihime' dan tetap memakai Node.js."
     echo -e "${MAGENTA}===============================================================${NC}"
     
-    read -p "Masukan pilihan metode anda [1 atau 2] (Default: 2): " -r BUILD_OPT
+    # `read` returns non-zero on EOF; without the guard `set -e` would abort the installer.
+    read -p "Masukan pilihan metode anda [1 atau 2] (Default: 2): " -r BUILD_OPT || true
     BUILD_OPT=${BUILD_OPT:-2}
+    case "$BUILD_OPT" in
+        1|2) ;;
+        *) echo -e "  ${YELLOW}[WARN] Pilihan tidak valid, memakai default 2.${NC}"; BUILD_OPT=2;;
+    esac
+
+    # Real standalone binary (only produced when build:bin is given --pkg/--sea).
+    YUIHIME_BIN_PATH=""
 
     if [ "$BUILD_OPT" -eq 2 ]; then
-        echo -e "\n  » ${YELLOW}Memulai kompilasi biner tunggal mandiri via pkg (${BOLD}npm run build:bin${YELLOW})...${NC}"
+        echo -e "\n  » ${YELLOW}Membangun portable bundle (${BOLD}npm run build:bin${YELLOW})...${NC}"
         npm run build:bin
-        echo -e "\n${GREEN}✓ Kompilasi Biner Selesai! Berkas biner mandiri telah lahir di folder ./bin/${NC}"
+        YUIHIME_BIN_PATH="$(find ./dist/bin -maxdepth 1 -type f -perm -u+x 2>/dev/null | head -n1 || true)"
+        echo -e "\n${GREEN}✓ Bundle Selesai! Aset ada di folder ./dist/ (CLI: ./dist/tools/yuihime).${NC}"
+        if [ -n "$YUIHIME_BIN_PATH" ]; then
+            echo -e "  » Biner mandiri terdeteksi: ${YELLOW}${YUIHIME_BIN_PATH}${NC}"
+        fi
     else
         echo -e "\n  » ${YELLOW}Membangun bundling produksi statis React dan Express (${BOLD}npm run build${YELLOW})...${NC}"
         npm run build
@@ -215,24 +253,26 @@ install_and_build_yuihime() {
 
 configure_systemd_daemon() {
     echo -e "\n${CYAN}[5/5] Mengonfigurasi Layar Latar Belakang (Systemd Daemon Service)...${NC}"
-    read -p "Apakah Anda ingin membuat berkas Systemd Service untuk Yuihime? [y/N] (Default: n): " -r RESPONSE
+    read -p "Apakah Anda ingin membuat berkas Systemd Service untuk Yuihime? [y/N] (Default: n): " -r RESPONSE || true
     RESPONSE=${RESPONSE:-n}
 
     if [[ "$RESPONSE" =~ ^([yY][eE][sS]|[yY])$ ]]; then
         SERVICE_NAME="yuihime"
         SERVICE_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
         USER_NAME=$(whoami)
-        WORKING_DIR=$(pwd)
+        WORKING_DIR="$SCRIPT_DIR"
 
         echo -e "  » ${YELLOW}Menyusun deklarasi unit Systemd di ${SERVICE_PATH}...${NC}"
         
-        if [ -f "./bin/yuihime-core-linux" ]; then
-            EXEC_COMMAND="${WORKING_DIR}/bin/yuihime-core-linux"
+        # Prefer a real standalone binary when one was produced; otherwise run via Node.
+        if [ -n "${YUIHIME_BIN_PATH:-}" ] && [ -x "$YUIHIME_BIN_PATH" ]; then
+            EXEC_COMMAND="$YUIHIME_BIN_PATH"
         else
-            EXEC_COMMAND="/usr/bin/node ${WORKING_DIR}/dist/server.cjs"
+            NODE_BIN="$(command -v node || echo /usr/bin/node)"
+            EXEC_COMMAND="${NODE_BIN} ${WORKING_DIR}/dist/server.cjs"
         fi
 
-        sudo tee "$SERVICE_PATH" > /dev/null <<EOF
+        as_root tee "$SERVICE_PATH" > /dev/null <<EOF
 [Unit]
 Description=Yuihime Autonomous Cognitive VTuber Core Service
 After=network.target
@@ -251,7 +291,7 @@ WantedBy=multi-user.target
 EOF
 
         echo -e "  » ${YELLOW}Memuat ulang systemd manager daemon...${NC}"
-        sudo systemctl daemon-reload
+        as_root systemctl daemon-reload
         
         echo -e "\n${GREEN}✓ Layanan otomatis daemon berhasil disiapkan!${NC}"
         echo -e "  Gunakan perintah-perintah berikut untuk mengontrolnya:"
@@ -278,12 +318,15 @@ echo -e "Yuihime siap menemani petualangan Anda! 💖"
 echo -e "Berikut adalah opsi cara menghidupkan core kognitif batin saya:"
 echo -e "\n1. ${BOLD}Menggunakan alias bashrc (restart terminal atau jalankan 'source ~/.bashrc'):${NC}"
 echo -e "   - ${YELLOW}yuihime${NC}        : Jalankan dev server"
-echo -e "   - ${YELLOW}yuihimebuild${NC}   : Kompilasi single binary (build:bin)"
+echo -e "   - ${YELLOW}yuihimebuild${NC}   : Build portable bundle (build:bin)"
 echo -e "   - ${YELLOW}yuihimestart${NC}   : Jalankan production server"
 echo -e "\n2. ${BOLD}Menggunakan Node.js langsung:${NC}"
 echo -e "   Run: ${YELLOW}npm run start${NC} atau ${YELLOW}node dist/server.cjs${NC}"
-echo -e "\n3. ${BOLD}Menggunakan Berkas Biner Tunggal Mandiri (jika memilih Opsi 2):${NC}"
-echo -e "   Run: ${YELLOW}./bin/yuihime-core-linux${NC} (Bila dikompilasi di Linux x64)"
+echo -e "\n3. ${BOLD}Menggunakan Portable Bundle (Ops 2):${NC}"
+echo -e "   Run: ${YELLOW}./dist/tools/yuihime start${NC} atau ${YELLOW}node dist/server.cjs${NC}"
+if [ -n "${YUIHIME_BIN_PATH:-}" ] && [ -x "$YUIHIME_BIN_PATH" ]; then
+    echo -e "   Biner mandiri: ${YELLOW}${YUIHIME_BIN_PATH}${NC}"
+fi
 echo -e "\n4. ${BOLD}Melalui Systemd Service Daemon (bila dikonfigurasi):${NC}"
 echo -e "   Run: ${YELLOW}sudo systemctl start yuihime${NC}"
 echo -e "\nSemua konfigurasi statis tersimpan di folder ${YELLOW}\$HOME/.yuihime/data/config.toml${NC}."

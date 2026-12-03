@@ -34,6 +34,7 @@ import { FastTrackRunner } from './fastTrackRunner';
 import { extractBestJsonObject, extractJsonObject } from './jsonExtract';
 import { makeToolCall } from './cortexThinkEngineUtils';
 import { compileMaxStepsPrompt, isDeliveryTool, isTransientToolError, classifyToolExecutionError } from './loopGuards.js';
+import { isInterimSpeech } from '@/modules/LiveStatusToolsModule.js';
 import { maybeCompactContext, maybeCompactNativeHistory } from './contextCompactor.js';
 import { loadNativeMessages, appendNativeMessages, clearNativeMessages } from './nativeTransport.js';
 import { DEFAULT_NEURAL_CORES } from '@shared/constants';
@@ -538,10 +539,20 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
   let speakDeliveredDirectly = false;
   let speakDeliveredFinalTurn = false;
   let speakRejectionCount = 0;
+  let interimFinalCount = 0;
   // Cron one-reply guard: when a cron/scheduler tool succeeds in this turn and a
-  // speak already delivered its confirmation directly, the redundant final answer
-  // (a second message on the same channel) must be swallowed.
-  let cronActionDoneThisTurn = false;
+  // speak already delivered its confirmation, the redundant final answer must be
+  // swallowed. Keep these flags turn-scoped; storing them on the shared agent
+  // state leaked them into later turns and silently suppressed valid replies.
+  const turnState: {
+    cronActionDone: boolean;
+    speakDelivered: boolean;
+    speakDeliveredAfterCron: boolean;
+  } = {
+    cronActionDone: false,
+    speakDelivered: false,
+    speakDeliveredAfterCron: false,
+  };
   // opencode-style recovery guard: if a real tool (not speak/final_answer/status_update)
   // failed on a previous iteration, the loop must not break right away just because the model
   // gave a final answer — give one chance to correct (similar to opencode, which
@@ -1552,7 +1563,7 @@ if (typeof parsedArgs === 'string') {
                 );
 
                 toolRes = await Promise.race([
-                  tool.execute(tc.args, { state, ...augContext }),
+                  tool.execute(tc.args, { state, ...augContext, turnState }),
                   abortPromise,
                   timeoutPromise
                 ]);
@@ -1651,8 +1662,7 @@ if (typeof parsedArgs === 'string') {
         p.then((res) => {
           const tc = toolsToCall[idx];
           if (res.success && (tc.tool === 'scheduler' || tc.name === 'scheduler' || tc.tool === 'cron' || tc.name === 'cron' || tc.tool === 'manage_cron' || tc.name === 'manage_cron')) {
-            cronActionDoneThisTurn = true;
-            try { (state as any)._yuiCronActionDone = true; } catch (_) { /* non-fatal */ }
+            turnState.cronActionDone = true;
           }
           if (res.success && (tc.tool === 'speak' || tc.name === 'speak')) {
             const speech = res.observation?.speech;
@@ -1678,21 +1688,40 @@ if (typeof parsedArgs === 'string') {
 
       const toolResults = await Promise.all(toolPromises);
 
-      // Derive delivery flags deterministically after all tool promises settle.
+      // Derive delivery/cron flags deterministically after all tool promises settle.
+      // Avoids race/order issues from parallel .then() handlers.
       let speakRanThisIter = false;
+      let nonInterimSpeakRanThisIter = false;
+      let speakAfterCronDelivered = false;
       for (let idx = 0; idx < toolResults.length; idx++) {
         const res = toolResults[idx];
         const tc = toolsToCall[idx];
         const tName = tc?.tool || tc?.name;
+        if (res?.success && (tName === 'scheduler' || tName === 'cron' || tName === 'manage_cron')) {
+          turnState.cronActionDone = true;
+        }
         if (res?.success && (tName === 'speak' || tName === 'final_answer')) {
-          if (res.observation?.sentDirectly === true) {
-            speakDeliveredDirectly = true;
+          const delivered = res.observation?.sentDirectly === true || res.observation?.status === 'success';
+          if (delivered) {
             speakRanThisIter = true;
+            turnState.speakDelivered = true;
+            if (res.observation?.sentDirectly === true) speakDeliveredDirectly = true;
+            const speechText = String(res.observation?.speech || tc?.args?.speech || '');
+            const interim = isInterimSpeech(speechText);
+            if (!interim) nonInterimSpeakRanThisIter = true;
+            if (turnState.cronActionDone && !interim) {
+              speakAfterCronDelivered = true;
+            }
           }
         }
       }
-      if (speakRanThisIter) {
+      if (speakAfterCronDelivered) turnState.speakDeliveredAfterCron = true;
+      // Only a non-interim speak counts as a final turn delivery for suppression.
+      // An interim "please wait" speak must not suppress the real follow-up reply.
+      if (nonInterimSpeakRanThisIter) {
         speakDeliveredFinalTurn = true;
+      } else if (speakRanThisIter) {
+        speakDeliveredFinalTurn = false;
       } else if (toolResults.some((r: any, idx: number) => {
         const tn = toolsToCall[idx]?.tool || toolsToCall[idx]?.name;
         return r?.success && r?.observation?.isFinalReply && !r?.observation?.sentDirectly && tn !== 'speak';
@@ -1867,32 +1896,46 @@ if (typeof parsedArgs === 'string') {
 
       const finalReplyResult = toolResults.find(res => res.observation && res.observation.isFinalReply);
       if (finalReplyResult) {
+        processedResponse = finalReplyResult.observation.speech;
+        animations = finalReplyResult.observation.animations || animations;
+        moodImpact = finalReplyResult.observation.mood_impact || moodImpact;
+        const finalInterim = isInterimSpeech(String(finalReplyResult?.observation?.speech || processedResponse || ''));
         if (realTools.length === 0 && !realToolFailurePending) {
-          logs.push("[CORTEX] final_answer executed successfully. Stopping cognitive loop iteration.");
-          processedResponse = finalReplyResult.observation.speech;
-          animations = finalReplyResult.observation.animations || animations;
-          moodImpact = finalReplyResult.observation.mood_impact || moodImpact;
-          break;
+          if (finalInterim) {
+            interimFinalCount++;
+            logs.push("[CORTEX] Interim final reply detected (wait/checking) with no real tool work. Continuing loop for actual work/result.");
+            if (interimFinalCount >= 2) {
+              logs.push("[CORTEX] Repeated interim replies with no real tool work. Breaking to avoid a wait-loop.");
+              break;
+            }
+          } else {
+            logs.push("[CORTEX] final_answer executed successfully. Stopping cognitive loop iteration.");
+            break;
+          }
         } else if (realTools.length === 0 && realToolFailurePending) {
           // opencode-style: a real tool failed on the previous iteration, but the model
           // instead gave a final answer. Do not break — give the model one chance to
           // correct itself (reading the error + re-calling the correct tool).
           logs.push("[CORTEX] final_answer given, but a real tool failed earlier. Continuing loop to let the model correct itself (opencode-style).");
-          processedResponse = finalReplyResult.observation.speech;
-          animations = finalReplyResult.observation.animations || animations;
-          moodImpact = finalReplyResult.observation.mood_impact || moodImpact;
           realToolFailurePending = false;
         } else {
           logs.push("[CORTEX] final_answer executed, but real tools are running in parallel. Continuing loop to process observations.");
-          processedResponse = finalReplyResult.observation.speech;
-          animations = finalReplyResult.observation.animations || animations;
-          moodImpact = finalReplyResult.observation.mood_impact || moodImpact;
         }
       } else if (realTools.length === 0 && !realToolFailurePending) {
-        speakRejectionCount++;
-        if (speakRejectionCount >= 2) {
-          logs.push("[CORTEX] Delivery-only tools did not produce a final reply after retry. Stopping cognitive loop to prevent token waste.");
-          break;
+        const finalInterim = isInterimSpeech(String(finalReplyResult?.observation?.speech || processedResponse || ''));
+        if (finalInterim) {
+          interimFinalCount++;
+          logs.push("[CORTEX] Interim delivery-only reply detected (wait/checking). Continuing loop so the actual work/result can be produced.");
+          if (interimFinalCount >= 2) {
+            logs.push("[CORTEX] Repeated interim replies with no real tool work. Breaking to avoid a wait-loop.");
+            break;
+          }
+        } else {
+          speakRejectionCount++;
+          if (speakRejectionCount >= 2) {
+            logs.push("[CORTEX] Delivery-only tools did not produce a final reply after retry. Stopping cognitive loop to prevent token waste.");
+            break;
+          }
         }
       }
 
@@ -2049,16 +2092,20 @@ if (typeof parsedArgs === 'string') {
   const finalSpeech = speakCall?.args?.speech && typeof speakCall.args.speech === 'string' ? speakCall.args.speech : finalAnswer;
 
   const dedup = GlobalOutputDeduplicator.getInstance();
+  // Only a speak delivered AFTER the cron action (and not a "please wait" line)
+  // may swallow the final answer. An early transition speak followed by the
+  // scheduler tool must still let the real result through.
+  const cronConfirmationDelivered = turnState.speakDeliveredAfterCron === true;
   const handledBySpeak = Boolean(
     speakDeliveredDirectly && (
-      cronActionDoneThisTurn ||
+      cronConfirmationDelivered ||
       speakDeliveredFinalTurn ||
       !finalSpeech ||
       finalSpeech.trim().length < 3 ||
       dedup.isDuplicate(finalSpeech, contextId || 'web_default')
     )
   );
-  if (speakDeliveredDirectly && cronActionDoneThisTurn) {
+  if (speakDeliveredDirectly && cronConfirmationDelivered) {
     // Cron one-reply guard: the confirmation speak already reached the user directly.
     // Swallow the redundant final answer so only ONE message is delivered per request.
     console.log("[CORTEX] Suppressing redundant final answer: cron confirmation already delivered via speak this turn.");

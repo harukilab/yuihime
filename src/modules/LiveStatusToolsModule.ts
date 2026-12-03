@@ -28,6 +28,13 @@ export function stripAsteriskActions(text: string): string {
   return out;
 }
 
+// A short "please wait" / "let me check" line is a progress update, not a
+// completed cron confirmation. It must never count as the one-reply guard's
+// delivered confirmation, or the real result gets swallowed.
+export function isInterimSpeech(text: string): boolean {
+  return /\b(wait|waiting|tunggu|sebentar|sabar|hold on|one moment|let me check|checking|looking up|aku cek|sedang cek|mohon tunggu|aku lihat dulu)\b/i.test(text || '');
+}
+
 export function sanitizeSpeech(raw: string): string | null {
   let text = (raw || '').trim();
   if (!text) return null;
@@ -173,7 +180,14 @@ export const SendFinalReplyTool: ToolModule = {
       const hostPort = process.env.PORT || "3000";
       const senderName = context?.userName || context?.state?.relation?.uid || "Unknown";
       const contextId = context?.contextId || "";
-      const state = context?.state as any;
+      // Turn-scoped delivery flags. Never store these on the shared agent state:
+      // state survives across turns, which previously suppressed every later
+      // final reply once one cron turn had delivered its confirmation.
+      const turn = context?.turnState as {
+        cronActionDone?: boolean;
+        speakDelivered?: boolean;
+        speakDeliveredAfterCron?: boolean;
+      } | undefined;
       const speech = sanitizeSpeech(args.speech);
       if (!speech) {
         console.warn("[LiveStatus] speak rejected: speech contained no deliverable text (internal JSON/thought leaked).");
@@ -181,8 +195,8 @@ export const SendFinalReplyTool: ToolModule = {
       }
 
       // Cron one-reply guard: if the scheduler tool ran in this turn and a speak already
-      // delivered its confirmation directly, swallow the redundant final answer.
-      if (state && state._yuiCronActionDone === true && state._yuiTurnSpeakDelivered === true) {
+      // delivered its confirmation, swallow the redundant final answer.
+      if (turn?.cronActionDone === true && turn?.speakDeliveredAfterCron === true) {
         console.warn("[LiveStatus] speak suppressed: cron confirmation already delivered this turn — skipping final answer.");
         return {
           status: "suppressed",
@@ -276,8 +290,9 @@ export const SendFinalReplyTool: ToolModule = {
         dedup.markSent(speech, dedupCtx);
       }
 
-      if (sentDirectly && state) {
-        state._yuiTurnSpeakDelivered = true;
+      if (turn && (delivered || sentDirectly)) {
+        turn.speakDelivered = true;
+        turn.speakDeliveredAfterCron = turn.cronActionDone === true && !isInterimSpeech(speech);
       }
 
       return { 

@@ -19,14 +19,18 @@ export async function searchMemories(
   limit = 5,
   type?: string
 ): Promise<MemorySearchHit[]> {
-  const cleanQuery = (query || '')
+  // FTS5 boolean operators must not leak as bare tokens (e.g. "NOT" -> syntax error).
+  const FTS_OPS = new Set(['AND', 'OR', 'NOT', 'NEAR']);
+  const tokens = (query || '')
     .trim()
-    .replace(/[^a-zA-Z0-9\s]/g, ' ') // sanitize special characters for FTS5 safety
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter(w => w.length > 2)
-    .join(' OR ');
+    .filter(w => !FTS_OPS.has(w.toUpperCase()));
 
-  if (!cleanQuery) return [];
+  if (tokens.length === 0) return [];
+  // Quote each token so FTS5 treats it as a literal term, not an operator.
+  const cleanQuery = tokens.map(t => `"${t.replace(/"/g, '')}"`).join(' OR ');
 
   try {
     const db = getDb();

@@ -7,7 +7,17 @@ import { promisify } from "util";
 import os from "os";
 import * as toml from "smol-toml";
 import { SettingsManager } from "@/core/kernel/settings";
-import { CronModule, extractCronPromptFromArgs, normalizeCronPromptForSave, isSystemCronTask, getOneShotFireAtMs } from "../../kernel/cron.js";
+import {
+  CronModule,
+  extractCronPromptFromArgs,
+  normalizeCronPromptForSave,
+  isSystemCronTask,
+  getOneShotFireAtMs,
+  normalizeScheduleInput,
+  normalizeScheduleForStorage,
+  validateScheduleInput,
+  inferRepeating,
+} from "../../kernel/cron.js";
 import { MultiChannelQueue } from "../../kernel/MultiChannelQueue.js";
 import { GlobalOutputDeduplicator } from "../../kernel/GlobalOutputDeduplicator.js";
 import { closeDatabase, getDb } from "../../database.js";
@@ -647,19 +657,95 @@ export function registerSystemRoutes(app: express.Express, db: any) {
   });
 
   app.post("/api/cron", (req, res) => {
-    const { id, name, schedule, enabled, repeating, context_id, chat_type, sender_name } = req.body;
-    // Accept prompt / command / instruction aliases (crontab-style command body)
-    const rawPrompt = extractCronPromptFromArgs(req.body);
+    const body = req.body || {};
+    const { name, enabled, context_id, chat_type, sender_name } = body;
+    const id = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `task_${Date.now()}`;
+
+    const existingTask: any = id
+      ? (db.prepare("SELECT * FROM cron_tasks WHERE id = ?").get(id) as any)
+      : null;
+
+    const providedSchedule = typeof body.schedule === 'string' && body.schedule.trim()
+      ? body.schedule.trim()
+      : (typeof body.cron === 'string' && body.cron.trim()
+        ? body.cron.trim()
+        : (typeof body.time === 'string' && body.time.trim()
+          ? body.time.trim()
+          : (typeof body.when === 'string' && body.when.trim() ? body.when.trim() : '')));
+
+    const rawSchedule = providedSchedule || (existingTask?.schedule ? String(existingTask.schedule) : '');
+    if (!rawSchedule) {
+      return res.status(400).json({
+        error: "Missing 'schedule'. Provide interval (5m), daily time (19:00), absolute datetime, or 5-field cron (0 9 * * *)."
+      });
+    }
+
+    let schedule = normalizeScheduleInput(rawSchedule);
+    if (typeof body.timezone === 'string' && body.timezone.trim() && !/[()]/.test(schedule) && !/^TZ=/i.test(schedule)) {
+      const tz = body.timezone.trim();
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+        schedule = `${schedule} (${tz})`;
+      } catch {
+        // Ignore an invalid timezone rather than silently mis-scheduling.
+      }
+    }
+    // Store the canonical form (e.g. '00 19 * * *' → '0 19 * * *').
+    schedule = normalizeScheduleForStorage(schedule);
+    // On edit, a resubmitted identical schedule means "keep the schedule as-is"
+    // (the tool always echoes the current schedule in its update payload).
+    const scheduleUnchanged = !!existingTask && String(existingTask.schedule ?? '') === schedule;
+    const scheduleError = validateScheduleInput(schedule, { allowPast: scheduleUnchanged });
+    if (scheduleError) {
+      return res.status(400).json({ error: scheduleError });
+    }
+
+    const boolLike = (value: any): boolean | undefined => {
+      if (typeof value === 'boolean') return value;
+      if (typeof value === 'number') return value !== 0;
+      if (typeof value === 'string') {
+        const v = value.trim().toLowerCase();
+        if (['true', '1', 'yes', 'y', 'on', 'repeat', 'repeating', 'recurring', 'always', 'daily'].includes(v)) return true;
+        if (['false', '0', 'no', 'n', 'off', 'once', 'one-shot', 'one_shot', 'single', 'one-time', 'one time'].includes(v)) return false;
+      }
+      return undefined;
+    };
+    const resolveRepeating = (): boolean => {
+      const explicit = boolLike(body.repeating) ?? boolLike(body.recurring) ?? boolLike(body.repeat);
+      if (explicit !== undefined) return explicit;
+      const once = boolLike(body.once) ?? boolLike(body.oneShot ?? body.one_shot);
+      if (once !== undefined) return !once;
+      if (scheduleUnchanged) return existingTask.repeating === 1;
+      return inferRepeating(scheduleUnchanged ? schedule : (providedSchedule || schedule));
+    };
+    const final_repeating = resolveRepeating();
+    const final_enabled = typeof enabled === 'boolean'
+      ? enabled
+      : (existingTask ? existingTask.enabled === 1 : true);
+    const final_name = (typeof name === 'string' && name.trim()) ? name.trim() : (existingTask?.name || id);
+    const keepExistingFireAt = scheduleUnchanged &&
+      typeof existingTask?.fire_at === 'number' && existingTask.fire_at > Date.now() - 60_000;
+    const final_fire_at = final_repeating
+      ? null
+      : (keepExistingFireAt ? existingTask.fire_at : getOneShotFireAtMs(schedule));
+
+    // Accept prompt / command / instruction aliases (crontab-style command body).
+    // On edit with no prompt supplied, keep the stored command body instead of
+    // regenerating a name-based fallback.
+    const rawPrompt = extractCronPromptFromArgs(body);
+    const resolvedPrompt = (typeof rawPrompt === 'string' && rawPrompt.trim())
+      ? rawPrompt
+      : (existingTask?.prompt ?? rawPrompt);
     const final_prompt = normalizeCronPromptForSave({
       id,
-      name,
-      prompt: rawPrompt,
-      action: typeof req.body?.action === 'string' ? req.body.action : null,
+      name: final_name,
+      prompt: resolvedPrompt,
+      action: typeof body?.action === 'string' ? body.action : null,
     });
-    
-    let final_context_id = context_id || 'live_stream';
-    let final_chat_type = chat_type || 'Live Chat';
-    const final_sender_name = sender_name || 'Viewer';
+
+    let final_context_id = context_id || existingTask?.context_id || 'live_stream';
+    let final_chat_type = chat_type || existingTask?.chat_type || 'Live Chat';
+    const final_sender_name = sender_name || existingTask?.sender_name || 'Viewer';
 
     // Auto-resolve Telegram context if target chat type is Telegram but context is live_stream or generic
     if (final_chat_type.toLowerCase().includes('telegram') && (final_context_id === 'live_stream' || !final_context_id.startsWith('tg_'))) {
@@ -743,32 +829,39 @@ export function registerSystemRoutes(app: express.Express, db: any) {
         prompt = excluded.prompt,
         fire_at = excluded.fire_at
     `).run(
-      id, name, schedule, enabled ? 1 : 0, repeating ? 1 : 0,
+      id, final_name, schedule, final_enabled ? 1 : 0, final_repeating ? 1 : 0,
       final_context_id,
       final_chat_type,
       final_sender_name,
       final_prompt,
-      repeating ? null : getOneShotFireAtMs(schedule)
+      final_fire_at
     );
     
     const cron = CronModule.getInstance();
-    if (enabled) {
+    if (final_enabled) {
       cron.registerTask({
         id,
-        name,
+        name: final_name,
         schedule,
         enabled: true,
-        repeating: !!repeating,
-        fire_at: repeating ? undefined : (getOneShotFireAtMs(schedule) ?? undefined),
+        repeating: final_repeating,
+        fire_at: final_fire_at ?? undefined,
         context_id: final_context_id,
         chat_type: final_chat_type,
         sender_name: final_sender_name,
-        action: getCronAction(id, name, !!repeating, db)
+        action: getCronAction(id, final_name, final_repeating, db)
       });
     } else {
       cron.stopTask(id);
     }
-    res.json({ success: true });
+    res.json({
+      success: true,
+      id,
+      name: final_name,
+      schedule,
+      repeating: final_repeating,
+      next_run: final_fire_at ? new Date(final_fire_at).toISOString() : null,
+    });
   });
 
   app.delete("/api/cron/:id", (req, res) => {

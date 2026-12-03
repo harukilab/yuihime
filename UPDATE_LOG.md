@@ -1,6 +1,32 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.395] - 2026-12-03
+### Fix: Audit Follow-up & Wait-Promise Fix
+- Memperbaiki bug kritis balasan 'tunggu' yang tidak berlanjut: flag pengiriman cron/speak yang dulu disimpan di state global dipanti menjadi turnState per-turn, sehingga tidak bocor ke percakapan berikutnya dan tidak menekan final reply.
+- Speak interim seperti 'sebentar/tunggu/cek dulu' tidak lagi dianggap konfirmasi cron final; loop tetap melanjutkan kerja nyata dan ada guard anti wait-loop untuk mencegah balasan tunggu berulang.
+- Prompt native function-calling diperjelas: gunakan status_update untuk progres, jangan pakai speak/final_answer untuk janji menunggu tanpa pekerjaan lanjutan di turn yang sama.
+- MemorySearch FTS5 disanitasi: token boolean (AND/OR/NOT/NEAR) difilter dan term di-quote agar query seperti 'NOT' tidak memicu syntax error.
+
+
+## [4.394] - 2026-12-02
+### Fix: Cron scheduler: validasi & normalisasi jadwal (hentikan default 5m senyap)
+- Tool scheduler menerima alias aksi (schedule/create/set → add, update → edit, remove → delete) serta alias argumen time/cron/when, name/title, message, recurring/repeat/once.
+- Jadwal tidak lagi default ke 5m saat kosong/invalid; tamb/API mengembalikan error jelas dan tidak menyimpan task.
+- parseCronSchedule memvalidasi 5-field cron (range, nama bulan/hari, day-7), mendukung @daily/@hourly, frasa 'daily at 7pm', 'besok jam 4 sore', 'in 5 minutes', dan menolak tanggal rollover/waktu lampau.
+- One-shot cron kini benar-benar sekali jalan (next match + hapus), edit tanpa jadwal mempertahankan jadwal/fire_at, dan offset IANA dihitung presisi agar menit cron tidak bergeser.
+- Jadwal disimpan dalam bentuk kanonik (mis. '00 19 * * *' → '0 19 * * *', nama hari/bulan → angka) dan pencarian fire-time berikutnya memakai iterasi per hari sehingga ekspresi mustahil (mis. 31 Feb) gagal cepat tanpa memblokir server.
+
+
+## [4.393] - 2026-12-02
+### Fix: Perbaiki install.sh: root/container, path build, dan prompt non-interaktif
+- Tambahkan helper as_root: pakai sudo hanya bila bukan root, sehingga installer jalan di container root tanpa sudo.
+- Guard clear dan read terhadap set -e (TERM kosong / stdin EOF) serta validasi pilihan build.
+- Izinkan eksekusi sebagai root dengan peringatan alih-alih hard exit.
+- Betulkan artefak build: build:bin menghasilkan portable bundle dist/ (bukan ./bin/yuihime-core-linux); systemd memilih biner dist/bin bila ada, jika tidak pakai node.
+- Banner versi dibaca dinamis dari package.json; NodeSource dinaikkan ke v22 LTS; path alias --prefix di-quote.
+
+
 ## [4.392] - 2026-12-02
 ### Fix: Cegah pemrosesan ulang pesan & pemborosan token; pusatkan deduplikasi & retry
 - Hapus duplikasi insert pending_messages saat gateway fallback (NeuralInterface & cortexRouter) serta blokir pesan/update_id duplikat sebelum masuk antrean.

@@ -57,6 +57,7 @@ You call tools exclusively through the native function-calling channel (tool_cal
   (a) call the "final_answer" tool with { "speech": "...", "animations": ["TALK","SMILE"], "mood_impact": {} } in its arguments, or
   (b) output your reply as plain conversational text WITHOUT any tool call. Plain text without a tool call is treated as your final answer and ends the turn.
 - Keep every tool argument as valid JSON matching that tool's schema.
+- If you need time to inspect/call tools, use "status_update" for a short progress message (e.g. "Let me check..."). Do NOT use "speak" or "final_answer" to promise future work ("wait", "I'll check soon") unless the actual follow-up work is being done in this same turn. A "wait/checking" message must never be the final reply when work remains.
     `);
 
     this.register('cortex:json_enforcement', `
