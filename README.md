@@ -1,6 +1,6 @@
-# 👑 Yuihime AI v4.406 - Autonomous VTuber Engine (Airi OS Core v2.39)
+# 👑 Yuihime AI v4.407 - Autonomous VTuber Engine (Airi OS Core v2.39)
 
-**Yuihime** adalah engine agen AI otonom untuk VTuber dengan arsitektur *daemon + web UI*.cognitive loop, memory jangka panjang (SQLite), eksekusi tool modular, dan antarmuka web real-time untuk kontrol kepribadian.
+**Yuihime** adalah engine agen AI otonom untuk VTuber dengan arsitektur *daemon + web UI*: cognitive loop, memory jangka panjang (SQLite), eksekusi tool modular, avatar Live2D, dan antarmuka web real-time untuk kontrol kepribadian.
 
 ---
 
@@ -16,10 +16,13 @@ npm run dev
 # Build produksi (web + server)
 npm run build
 
+# Hanya server/daemon (lebih cepat, web tidak di-build ulang)
+npm run build:server
+
 # Linting
 npm run lint
 
-# Build single binary
+# Bundle portabel di dist/ + launcher `yuihime`
 npm run build:bin
 ```
 
@@ -42,19 +45,21 @@ src/
 │   │   ├── processor.ts          # NeuralProcessor (perubahan pesan)
 │   │   └── ...
 │   ├── server/
-│   │   ├── routes/
-│   │   │   ├── cortexRouter.ts   # REST API + SSE streaming
-│   │   │   └── ...
-│   │   └── ...
+│   │   ├── routes/               # cortexRouter (REST + SSE), liveIngestRouter, aiRouter, ...
+│   │   ├── telegram.ts           # Telegram bot
+│   │   └── mcp.ts                # MCP client bridge
+│   ├── tts/                      # TTS OpenAI / Gemini
 │   └── database.ts               # SQLite init + queries
 ├── drivers/
 │   ├── ai-providers/             # OpenAI, Gemini, Anthropic, OpenRouter, Custom, Local, OfficialChat
 │   └── tools/                    # Tool modular datar (file, shell, web, dll)
-├── modules/                      # Feature modules (auto-registered)
+├── modules/                      # Feature modules (registrasi statis)
 └── ...
 
-shared/                            # Cross-boundary types + constants + services
-web/                               # Vite React app (builds to dist/web)
+shared/                            # core, drivers, include (skema bersama), services
+web/src/app/                       # state, effects, handlers, controller, layout
+web/src/ui/avatar/                 # Engine Live2D + timeline director
+public/models/                     # Aset model Live2D (Hiyori)
 ```
 
 **Prinsip inti:** `server.ts` = daemon entrypoint. `web/` = UI terpisah. `shared/` = satu-satunya lapisan bersama.
@@ -87,12 +92,22 @@ web/                               # Vite React app (builds to dist/web)
 
 ---
 
+## 🎭 Avatar Live2D & Suara
+
+- **Model Live2D** dirender di Stage web via `pixi-live2d-display`; aset model ada di `public/models/` (default: Hiyori).
+- **Ekspresi & gerakan dari LLM** lewat tag `<animations>` (`NOD`, `WAVE`, `SMILE`, `WINK`, `LOOK_LEFT`, dst.), plus lip-sync `useSpeechSync` dan gaze tracking.
+- **Live2D Director** (`l2d_director` tool): LLM bisa memutar timeline keyframe ala Remotion (parameter ID, easing, loop), layered expression, dan menyimpan preset yang muncul sebagai tombol di panel Stage.
+- **TTS**: OpenAI (`POST /api/tts/openai`) dan Gemini (`POST /api/tts/gemini`).
+- **Overlay OBS**: klien overlay berlangganan SSE `GET /api/stream/events` (subtitle, animasi, state).
+
+---
+
 ## 🔌 Sistem Modular
 
-### Auto-Registration
-Semua module (driver, tool, addon) **otomatis terdaftar** via `RegistryInitializer.ts`:
-- **Browser**: Vite glob import
-- **Node**: Filesystem scan
+### Registrasi Module
+- **Core module** (`src/modules/*`) di-import **statis** di `RegistryInitializer.ts` — aman untuk bundling esbuild, tanpa glob/scan runtime.
+- **External cortex module** di-scan otomatis dari `~/.yuihime/cortexloader/` (`CortexModulesLoader`).
+- **Addon & custom tool** dimuat dari folder addon (`~/.yuihime/addons`) via `PluginManager` / `CustomToolsLoader`.
 
 ### Tool Execution
 - Setiap tool di-load dari `src/drivers/tools/<id>.ts` (file datar, manifest tertanam)
@@ -351,19 +366,20 @@ menentukan kapan dijalankan dalam pipeline. Nama fase kini seragam & mudah dibac
 
 ### Input Channels
 - **Telegram Bot** (`src/core/server/telegram.ts`)
-- **Discord Bot** (`src/core/server/discord.ts`)
 - **Web Chat** (`web/src/app/`)
 - **REST API** (`src/core/server/routes/cortexRouter.ts`)
+- **Livestream events (universal)** — `POST /api/stream/ingest` untuk chat/gift/follow/subscribe/share/raid/like dari TikTok, YouTube, Twitch, Discord, atau platform kustom (bridge: `tools/live_bridge.py`)
 
 ### Streaming
 - **SSE (Server-Sent Events)**: Endpoint `/api/cortex/think?stream=true`
 - Real-time chunk delivery untuk UI + overlay OBS
 - Keep-alive comments untuk mencegah timeout proxy
+- Event siaran (`live_event`) difan-out ke semua klien WebSocket & SSE
 
-### OBS / VTube Studio
-- Overlay mode: `http://localhost:3000/?mode=stream`
-- Endpoint events: `/api/stream/events`
-- Endpoint chat input: `/api/stream/chat`
+### OBS / Overlay
+- Endpoint events (SSE): `GET /api/stream/events`
+- Endpoint chat input: `POST /api/stream/chat`
+- Endpoint livestream ingest: `POST /api/stream/ingest`
 
 ---
 
@@ -373,7 +389,7 @@ File konfigurasi dan data disimpan **di luar binary**:
 
 - `config.toml` — API keys, provider settings, model overrides
 - `yuihime.db` — SQLite memori jangka panjang
-- `agent/` — Berkas kepribadian (`character.md`, `lore.md`, `IDENTITY.md`, `SOUL.md`, `MEMORY.md`)
+- `agent/` — Berkas kepribadian (`character.md`, `lore.md`, `IDENTITY.md`, `SOUL.md`, `MEMORY.md`, `system_prompt.md`)
 - `addons/` — Plugin kustom
 - `cortexloader/` — Modul Cortex eksternal yang selalu jalan tiap putaran (JSON)
 
@@ -401,7 +417,7 @@ Docs lengkap: [`docs/CUSTOM_PROVIDERS.md`](docs/CUSTOM_PROVIDERS.md).
 
 ### CLI Override
 ```bash
-./yuihime-core-linux \
+./yuihime \
   --port 8080 \
   --db-path /var/data/yuihime.db \
   --config /etc/yuihime/config.toml \
@@ -409,12 +425,16 @@ Docs lengkap: [`docs/CUSTOM_PROVIDERS.md`](docs/CUSTOM_PROVIDERS.md).
   --addons /home/user/my_skills/ \
   --settings
 ```
+> `./yuihime` adalah launcher bundle portabel (`dist/tools/yuihime`). Biner satu file bersifat opsional: `node src/bin/compile-binary.cjs --pkg|--sea`.
 
 ### Environment Variables
 - `YUIHIME_CONFIG` — path ke `config.toml`
 - `YUIHIME_DB_PATH` — path ke database
 - `YUIHIME_AGENT_PATH` — folder `agent/`
 - `YUIHIME_ADDONS_PATH` — folder `addons/`
+- `YUIHIME_SYSTEM_ROOT` — root data runtime (default `~/.yuihime`)
+- `YUIHIME_NO_UI` — jalankan API/daemon saja tanpa UI web
+- `YUIHIME_YOLO_MODE` — longgarkan sandbox shell/file (hati-hati)
 
 ---
 
@@ -563,7 +583,11 @@ Boot result logs land in `~/.yuihime/debug/boot.log`.
 
 - **`UPDATE_LOG.md`** — Riwayat perubahan versi
 - **`MODULES.md`** — Daftar module dan arsitektur
-- **`YUI_AIRI_OS_CORE.md`** — Blueprint kognitif lengkap
+- **`docs/YUIHIME_CONCEPT_SOP.md`** — Konsep & SOP kognitif lengkap
+- **`docs/API_QUICKREF.md`** — Referensi singkat REST API
+- **`docs/API_ENDPOINTS.md`** — Blueprint detail semua endpoint
+- **`docs/EXTERNAL_API_INTEGRATION.md`** — Integrasi channel eksternal & live stream ingest
+- **`tools/README.md`** — Referensi semua script `tools/`
 - **`docs/RIGGING_GUIDE.md`** — Panduan rigging Live2D / 3D VRM
 
 ---

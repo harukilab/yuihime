@@ -1,6 +1,13 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.407] - 2026-12-03
+### Docs: README refresh: align with current core stack
+- Add Live2D avatar, l2d_director, TTS and universal live ingest sections; architecture tree updated (web/src/app, ui/avatar, tts, liveIngestRouter).
+- Remove stale Discord bot and ?mode=stream overlay claims; describe static module registration + cortexloader/addon loaders accurately.
+- Fix quick-start (build:server, portable bundle), CLI launcher name, env vars, and docs links (drop missing YUI_AIRI_OS_CORE.md).
+
+
 ## [4.406] - 2026-12-03
 ### Feature: Universal livestream event ingest (TikTok/YouTube/Twitch/Discord → /api/stream/ingest)
 - New POST /api/stream/ingest normalizes chat/gift/follow/subscribe/share/raid/like events with per-type reply toggles and idempotent eventIds.
