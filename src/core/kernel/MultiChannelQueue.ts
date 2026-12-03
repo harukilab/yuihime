@@ -62,6 +62,8 @@ export interface QueueSourceRef {
   chatId?: string;
   sourceMessageId?: number;
   updateId?: number;
+  /** Optional caller-supplied idempotency key; when set it replaces the text-based dedup hash. */
+  dedupKey?: string;
 }
 
 export class MultiChannelQueue {
@@ -317,7 +319,9 @@ export class MultiChannelQueue {
     // 0. Deduplication guard: reject exact duplicate messages within window (less aggressive for private chats)
     const isPrivateChat = chatType === 'private';
     const dedupWindow = isPrivateChat ? 3000 : 5000;
-    const dedupHash = `${input}|${senderName}|${contextId}`;
+    const dedupHash = source?.dedupKey
+      ? `evt|${source.dedupKey}`
+      : `${input}|${senderName}|${contextId}`;
     const now = Date.now();
     this.recentMsgHashes = this.recentMsgHashes.filter(h => now - h.timestamp < dedupWindow);
     const isDuplicate = this.recentMsgHashes.some(h => h.hash === dedupHash);

@@ -107,6 +107,7 @@ import { registerToolsRoutes } from "./routes/toolsRouter.js";
 import { registerIdentitiesRoutes } from "./routes/identitiesRouter.js";
 import { registerAiRoutes } from "./routes/aiRouter.js";
 import { registerCortexRoutes } from "./routes/cortexRouter.js";
+import { registerLiveIngestRoutes } from "./routes/liveIngestRouter.js";
 import { registerDatasetRoutes } from "./routes/datasetRouter.js";
 import { registerSystemRoutes } from "./routes/systemRouter.js";
 
@@ -940,6 +941,8 @@ export function registerAPIRoutes(app: express.Express, db: any) {
   registerAiRoutes(app, db);
   console.log("[SERVER_ROUTE_INIT] Registering cortex routes...");
   registerCortexRoutes(app, db);
+  console.log("[SERVER_ROUTE_INIT] Registering live ingest routes...");
+  registerLiveIngestRoutes(app);
   console.log("[SERVER_ROUTE_INIT] All API routes registered successfully!");
 
   // Log all registered routes for debugging purposes

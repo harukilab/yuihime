@@ -103,6 +103,7 @@
 | GET | `/api/stream/events` | Server-Sent Events stream (state, subtitle, emotion updates). |
 | POST | `/api/stream/events` | Broadcast an event payload. |
 | POST | `/api/stream/chat` | Send chat through stream channel. |
+| POST | `/api/stream/ingest` | Universal livestream event ingest (chat/gift/follow/subscribe/share/raid/like). |
 
 ## Tools (shell / files / search)
 

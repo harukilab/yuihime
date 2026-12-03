@@ -17,6 +17,7 @@ import { writeAvailableToolsFile } from './toolRegistryFile.js';
 import { NeuralVerifierModule } from '../modules/NeuralVerifierModule.js';
 import { NeuralLoopModule } from '../modules/NeuralLoopModule.js';
 import { MultiChannelQueueModule } from '../modules/MultiChannelQueueModule.js';
+import { LiveIngestModule } from '../modules/LiveIngestModule.js';
 import { MoodAnalysisModule } from '../modules/MoodAnalysisModule.js';
 import { MemoryModule } from '../modules/MemoryModule.js';
 import { LocalNanoNLPModule } from '../modules/LocalNanoNLPModule.js';
@@ -366,7 +367,7 @@ export function initializeCortexModules(): Promise<void> {
       virtualModules.forEach(v => SystemRegistry.register(v));
 
       const allStaticModules = [
-        NeuralVerifierModule, NeuralLoopModule, MultiChannelQueueModule, MoodAnalysisModule, MemoryModule,
+        NeuralVerifierModule, NeuralLoopModule, MultiChannelQueueModule, LiveIngestModule, MoodAnalysisModule, MemoryModule,
         LocalNanoNLPModule, FileManipulationModule, EmotionEngine, NeuralEchoAddon,
         SandboxFSModule, SandboxTerminalModule, SOPModule, RAGModule, ProviderGatewayModule,
         NSFWGlossaryModule,

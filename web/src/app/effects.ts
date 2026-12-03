@@ -8,6 +8,7 @@ import { SpeechService } from '@web/core/speech';
 import { CortexApi } from '../services/cortexApi';
 import { eventBus } from '@shared/core/kernel/event-bus';
 import { socketService } from '../core/socket';
+import { LIVE_EVENT_SOCKET_TYPE } from '@shared/include/liveIngest';
 import { setupResizeObserverAndViewport } from '../ui/utils/viewportHelper';
 import type { AppState } from './state';
 import type { AppHandlers } from './handlers';
@@ -472,9 +473,18 @@ export function useAppEffects(
       }
     });
 
+    const unsubLiveEvent = socketService.on(LIVE_EVENT_SOCKET_TYPE, (data: any) => {
+      if (!data || data.showInFeed === false || !data.message) return;
+      chat.addLogDirect('user', data.message);
+      if (Array.isArray(data.animations) && data.animations.length > 0) {
+        s.setAnimations(data.animations);
+      }
+    });
+
     return () => {
       unsubRemoteMsg();
       unsubRemoteResp();
+      unsubLiveEvent();
     };
   }, []);
 

@@ -1,6 +1,13 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.406] - 2026-12-03
+### Feature: Universal livestream event ingest (TikTok/YouTube/Twitch/Discord → /api/stream/ingest)
+- New POST /api/stream/ingest normalizes chat/gift/follow/subscribe/share/raid/like events with per-type reply toggles and idempotent eventIds.
+- Accepted events fan out to web Stage chat feed, OBS overlays (live_event + memory_update) and the multi-channel reply queue.
+- Generic stdlib bridge tools/live_bridge.py (--json, --stdin JSONL, --listen webhook) and Live Ingest settings card in Modules tab.
+
+
 ## [4.405] - 2026-12-03
 ### Feature: Live2D Director: LLM keyframe timelines, expressions & Stage presets
 - New l2d_director tool with describe/play_timeline/show_expression/play_motion/stop and server-persisted preset CRUD.

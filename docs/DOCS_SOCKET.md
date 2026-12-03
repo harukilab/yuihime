@@ -139,3 +139,30 @@ socketService.send('user_presence', { status: 'active' });
 
 1. Jika server mengalami kemacetan atau mati, `SocketService` beralih ke status `'offline'` tanpa memblokir pergerakan antarmuka pengguna (UI tetap 100% responsif).
 2. Pemutaran audio otomatis (*auto-play*) dilindungi oleh *catch handling* sehingga batasan browser (*browser audio autoplay policy*) tidak akan menghentikan eksekusi kode.
+
+---
+
+## 7. Livestream Events (`live_event`)
+
+Emitted by the universal ingest endpoint (`POST /api/stream/ingest`) on both WS and SSE. The web Stage subscribes via `socketService.on('live_event', ...)` and renders `message` as a bracket-free user chat line when `showInFeed` is not false.
+
+```json
+{
+  "type": "live_event",
+  "data": {
+    "eventId": "evt-123",
+    "platform": "tiktok",
+    "platformLabel": "TikTok",
+    "type": "gift",
+    "sender": "Budi",
+    "message": "Budi sent Rose x5 (TikTok)",
+    "meta": { "giftName": "Rose", "count": 5 },
+    "contextId": "live_stream",
+    "receivedAt": 1770000000000,
+    "showInFeed": true,
+    "queued": true
+  }
+}
+```
+
+When `queued` is true and the LLM answers, the existing `remote_response_sent` (chat feed + animations) and `state_update` (OBS subtitle) events are emitted as usual.

@@ -36,6 +36,7 @@ All shell tools fall back to `$HOME/.yuihime` automatically.
 | Script | Purpose |
 |---|---|---|
 | `update_log.py` | Prepend an entry to `UPDATE_LOG.md` + bump version. Args: `--type`, `--title`, `--bullet` (repeatable), `--version`, `--date`, `--module`. |
+| `live_bridge.py` | Generic livestream event bridge → `POST /api/stream/ingest`. Modes: `--json '<payload>'`, `--stdin` (JSONL), `--listen [PORT]` (webhook proxy). Flags: `--base-url`, `--platform`, `--context`, `--token`, `--timeout`, `--retries`. Stdlib only. |
 | `push_gh.py` | Update logs + git add/commit/push to GitHub. Full pipeline: runs `update_log.py` → `git add -A` → `git commit` → `git push` (auto-detects current branch + first remote). |
 | `db_server.py` | Web CRUD UI for `yuihime.db` (SQL queries). `python3 tools/db_server.py --port 5500`. |
 | `demo_server.py` | Minimal demo HTTP server used to test Yui background tasks. |
@@ -82,6 +83,25 @@ python3 tools/push_gh.py \
 | Script | Purpose |
 |---|---|
 | `tools/tester/provider_filter_probe.ts` | Measures content-filter strength of each configured provider API. Sends a fixed adult-fiction probe in 8 forms (`plain`, `l33t`, `split`, `rot13`, `base64`, `euphemism`, `id`, `jp`) through the real provider drivers (real config/keys from `config.toml`) and classifies each as `OK` / `BLOCKED` / `SOFTENED` / `ERROR`. Run: `npx tsx tools/tester/provider_filter_probe.ts [--provider gemini] [--variant plain,l33t] [--dry-run] [--out file]`. JSON report → `tools/tester/output/provider_filter_probe.json`. This is a benchmark of the dev team's own subscribed APIs; it does not attack third-party systems. |
+
+### `live_bridge.py` usage
+
+```bash
+# One-shot event
+python3 tools/live_bridge.py --platform tiktok --json '{"type":"gift","sender":"Budi","meta":{"giftName":"Rose","count":5}}'
+
+# JSONL stream (one payload per line)
+echo '{"message":"hi","sender":"Sari","platform":"youtube"}' | python3 tools/live_bridge.py --stdin
+
+# Webhook proxy: adapters POST raw events to this port
+python3 tools/live_bridge.py --listen 8787
+curl -s -X POST http://127.0.0.1:8787 -d '{"type":"follow","sender":"Budi"}'
+```
+
+* Forwards to `<base-url>/api/stream/ingest`; the daemon canonicalizes event types, aliases and platform labels.
+* `--base-url` falls back to `YUIHIME_URL` / `YUIHIME_BASE_URL`, then `http://127.0.0.1:3000`.
+* Set `--token` (or `YUIHIME_INGEST_TOKEN`) when the Live Ingest access token is configured.
+* Exit codes: `0` ok, `2` upstream rejected (4xx), `3` network failure.
 
 ## Notes
 

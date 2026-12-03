@@ -54,6 +54,55 @@ Yuihime mengekspos endpoint tunggal yang sangat fleksibel untuk menampung seluru
 
 ---
 
+## 🌐 Universal Livestream Event Ingest (`POST /api/stream/ingest`)
+
+One normalized contract for every platform (TikTok, YouTube, Twitch, Discord, Kick, custom scrapers). Use this instead of `/api/stream/chat` when you want structured events (gifts, follows, subscriptions, shares, raids, likes) or idempotent delivery.
+
+*   **Endpoint**: `/api/stream/ingest`
+*   **Method**: `POST`
+*   **Content-Type**: `application/json`
+*   **Auth**: optional. When `live-ingest.accessToken` is set in Settings, send `x-yui-ingest-token: <token>` (or `?token=<token>`).
+*   **Response**: `202` accepted (reply is delivered asynchronously), `200` when the master switch is off or the `eventId` is a duplicate, `400/413` for invalid payloads, `401` for a bad token.
+
+### 📋 Payload
+
+| Field | Type | Required | Description |
+| :--- | :--- | :---: | :--- |
+| `type` | string | No | `chat`, `gift`, `follow`, `subscribe`, `share`, `raid`, `like`, `other`. Defaults to `chat` when a message is present. |
+| `platform` | string | No | `tiktok`, `youtube`, `twitch`, `discord`, `kick`, or any custom label. Aliases: `channel`, `source`. |
+| `sender` | string | No | Viewer name. Aliases: `user`, `username`, `nickname`. Defaults to `viewer`. |
+| `message` | string | chat only | Viewer text. Aliases: `text`, `comment`, `content`. Max 1000 chars. |
+| `meta` | object | No | Structured details: `giftName`, `count`, `amount`, `currency`, `tier`, `months`, `viewers`. Max 4 KB, primitives only. |
+| `eventId` | string | No | Client idempotency key. Duplicate ids within 10 minutes are ignored (`duplicate: true`). |
+| `context` | string | No | Memory context, default `live_stream`. |
+
+Event type aliases: `comment/message` → chat, `donation/superchat/tip` → gift, `follower` → follow, `membership/member/sub` → subscribe, `repost` → share, `host` → raid, `likes/heart` → like.
+
+### 🎛️ Response toggles
+
+Settings → Modules → **Live Ingest** controls the master switch, chat-feed visibility, and whether the LLM responds to each event type (likes are off by default because they are high-frequency). Every accepted event is still broadcast to overlays as `live_event` (WS + SSE) and, when enabled, appears in the Stage chat feed.
+
+### 💻 Example
+
+```bash
+curl -s -X POST http://127.0.0.1:3000/api/stream/ingest \
+  -H 'Content-Type: application/json' \
+  -d '{"platform":"tiktok","type":"gift","sender":"Budi","meta":{"giftName":"Rose","count":5}}'
+```
+
+### 🐍 Generic bridge (`tools/live_bridge.py`)
+
+Stdlib-only relay for platform adapters. It forwards payloads as-is (the daemon canonicalizes) and supports one-shot, JSONL stream, and webhook modes:
+
+```bash
+python3 tools/live_bridge.py --platform tiktok --json '{"type":"follow","sender":"Budi"}'
+echo '{"message":"hi","sender":"Sari","platform":"youtube"}' | python3 tools/live_bridge.py --stdin
+python3 tools/live_bridge.py --listen 8787
+# adapters can now POST raw events to http://127.0.0.1:8787
+```
+
+---
+
 ## 💻 Contoh Implementasi Kode Eksternal
 
 Berikut adalah templat kode siap pakai dalam berbagai bahasa pemrograman populer untuk diletakkan di dalam bot scraper Anda:

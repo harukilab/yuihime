@@ -97,6 +97,13 @@ The Cortex module manages Yui's cognitive cycles, real-time overlays, stream eve
     }
     ```
 
+### 🌐 POST `/api/stream/ingest`
+* **Function:** Universal multi-platform livestream ingest (TikTok, YouTube, Twitch, Discord, custom). Normalizes chat/gift/follow/subscribe/share/raid/like events, broadcasts them to the Stage feed and OBS overlays, and optionally feeds them to Yui's cognitive queue.
+* **Payload:** `type`, `platform`, `sender`, `message`, `meta`, `eventId` (idempotency), `context` (default `live_stream`).
+* **Response:** `202` accepted (reply delivered asynchronously), `200` when disabled or duplicate, `400/413` invalid payload, `401` bad token.
+* **Config:** Settings → Modules → Live Ingest (master switch, feed visibility, per-event-type response toggles, optional access token).
+* **Docs:** see `docs/EXTERNAL_API_INTEGRATION.md`.
+
 ### 🧪 POST `/api/cortex/think`
 * **Function:** Core cognitive synchronous pipeline entry point. Simulates Yui's conscious reasoning flow: recall memories, evaluate emotional vectors, trigger tool calls, optimize thoughts, and synthesize verbal response.
 * **Payload:**

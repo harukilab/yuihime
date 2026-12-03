@@ -36,6 +36,31 @@ const fallbackTelegramModule = {
   run: async () => ({ status: 'daemon-managed' })
 };
 
+const fallbackLiveIngestModule = {
+  metadata: {
+    id: 'live-ingest',
+    name: 'Live Ingest',
+    description: 'Universal livestream event ingest for TikTok, YouTube, Twitch, Discord and custom platforms.',
+    version: '1.0.0',
+    type: ModuleType.CORTEX,
+    configSchema: {
+      fields: {
+        enabled: { type: 'boolean', label: 'Enable Live Ingest', default: true, description: 'Master switch for POST /api/stream/ingest.' },
+        showInChatFeed: { type: 'boolean', label: 'Show Events In Chat Feed', default: true, description: 'Broadcast accepted events to the Stage feed and OBS overlays.' },
+        respondToChat: { type: 'boolean', label: 'Respond To Chat', default: true, description: 'Let the LLM reply to chat messages.' },
+        respondToGifts: { type: 'boolean', label: 'Respond To Gifts', default: true, description: 'Let the LLM thank viewers for gifts.' },
+        respondToFollows: { type: 'boolean', label: 'Respond To Follows', default: true, description: 'Let the LLM acknowledge new followers.' },
+        respondToSubscriptions: { type: 'boolean', label: 'Respond To Subscriptions', default: true, description: 'Let the LLM acknowledge subscriptions.' },
+        respondToShares: { type: 'boolean', label: 'Respond To Shares', default: true, description: 'Let the LLM acknowledge stream shares.' },
+        respondToRaids: { type: 'boolean', label: 'Respond To Raids', default: true, description: 'Let the LLM welcome raiders.' },
+        respondToLikes: { type: 'boolean', label: 'Respond To Likes', default: false, description: 'React to likes/hearts. Off by default (high frequency).' },
+        accessToken: { type: 'password', label: 'Ingest Access Token', default: '', description: 'Optional shared secret required via x-yui-ingest-token header.' }
+      }
+    }
+  },
+  run: async () => ({ status: 'daemon-managed' })
+};
+
 interface ModulesTabProps {
   settings: any;
   setSettings: React.Dispatch<React.SetStateAction<any>>;
@@ -108,6 +133,7 @@ export const ModulesTab: React.FC<ModulesTabProps> = ({
   const moduleCategories = [
     { id: 'consciousness', title: 'Consciousness', desc: 'Active LLM provider, models, fallback chain & credentials', icon: Sparkles, color: 'text-amber-400', bg: 'bg-amber-500/10' },
     { id: 'telegram', title: 'Telegram Bridge', desc: 'Telegram bot token, webhook/polling & diagnostics', icon: Send, color: 'text-sky-400', bg: 'bg-sky-500/10' },
+    { id: 'live_ingest', title: 'Live Ingest', desc: 'Universal livestream events & per-type response toggles', icon: Zap, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
     { id: 'speech', title: 'Speech (TTS)', desc: 'Voice synthesis engines & calibration', icon: Volume2, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
     { id: 'hearing', title: 'Hearing (STT)', desc: 'Voice activation & speech-to-text capture', icon: Mic, color: 'text-pink-400', bg: 'bg-pink-500/10' },
     { id: 'short_term_memory', title: 'Short-Term Memory', desc: 'Recency buffers & auto-summarization thresholds', icon: ClipboardList, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
@@ -642,6 +668,27 @@ export const ModulesTab: React.FC<ModulesTabProps> = ({
                 {toolExecutorModule && renderFields(toolExecutorModule, toolExecutorConfig, updateToolExecutor)}
               </div>
             )}
+          </div>
+        );
+      }
+
+      case 'live_ingest': {
+        const liveModule = allRegModules.find(m => m.metadata.id === 'live-ingest') || fallbackLiveIngestModule;
+        const liveFields: Record<string, any> = liveModule.metadata.configSchema?.fields || {};
+        const liveDefaults: Record<string, any> = {};
+        Object.entries(liveFields).forEach(([key, field]: [string, any]) => {
+          liveDefaults[key] = field.default;
+        });
+        const mergedLiveConfig = { ...liveDefaults, ...(settings['live-ingest'] || {}) };
+        return (
+          <div className="space-y-5">
+            <div className="bg-[#0e0e14]/55 border border-white/5 p-5 rounded-2xl space-y-3">
+              <h4 className="text-xs font-bold text-cyan-400">Universal Livestream Ingest</h4>
+              <p className="text-[11px] text-zinc-500 font-mono">
+                POST /api/stream/ingest — one shared contract for TikTok, YouTube, Twitch, Discord and custom adapters.
+              </p>
+              {renderFields(liveModule, mergedLiveConfig, (key: string, val: any) => updateSetting('live-ingest', key, val))}
+            </div>
           </div>
         );
       }
