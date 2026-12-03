@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Soul } from '@shared/core/soul';
 import { APIService } from '@shared/services/api';
 import { ToolService } from '../services/tools';
@@ -408,9 +408,34 @@ export function useAppHandlers(
     }
   };
 
+  const avatarPersistTimerRef = useRef<number | null>(null);
+  const pendingAvatarConfigRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPersistTimerRef.current !== null) {
+        window.clearTimeout(avatarPersistTimerRef.current);
+        avatarPersistTimerRef.current = null;
+      }
+      if (pendingAvatarConfigRef.current) {
+        StorageService.setAvatarConfig(pendingAvatarConfigRef.current);
+        pendingAvatarConfigRef.current = null;
+      }
+    };
+  }, []);
+
   const handleAvatarUpdate = (newConfig: any) => {
     s.setAvatarConfigState(newConfig);
-    StorageService.setAvatarConfig(newConfig);
+    pendingAvatarConfigRef.current = newConfig;
+    if (avatarPersistTimerRef.current !== null) {
+      window.clearTimeout(avatarPersistTimerRef.current);
+    }
+    avatarPersistTimerRef.current = window.setTimeout(() => {
+      avatarPersistTimerRef.current = null;
+      const pending = pendingAvatarConfigRef.current;
+      pendingAvatarConfigRef.current = null;
+      if (pending) StorageService.setAvatarConfig(pending);
+    }, 220);
   };
 
   const handleSetActivePersonaId = (id: string) => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Lock, Unlock } from 'lucide-react';
 
 interface LockedSliderProps {
@@ -29,19 +29,77 @@ export const LockedSlider: React.FC<LockedSliderProps> = ({
   sliderClassName = '',
 }) => {
   const [isLocked, setIsLocked] = useState(true);
+  const [liveValue, setLiveValue] = useState<number>(value);
   const [typedValue, setTypedValue] = useState<string>(value.toString());
+  const rafRef = useRef<number | null>(null);
+  const pendingRef = useRef<number | null>(null);
+  const draggingRef = useRef(false);
+  const lastEmitRef = useRef(0);
 
-  
   useEffect(() => {
-    setTypedValue(value.toString());
+    if (!draggingRef.current) {
+      setLiveValue(value);
+      setTypedValue(value.toString());
+    }
   }, [value]);
+
+  const flushPending = useCallback((next: number) => {
+    pendingRef.current = next;
+    if (rafRef.current !== null) return;
+
+    const emit = () => {
+      const now = performance.now();
+      // Cap parent updates at ~30fps so Live2D stays smooth without re-rendering the whole app on every input tick.
+      if (now - lastEmitRef.current < 32) {
+        rafRef.current = window.requestAnimationFrame(emit);
+        return;
+      }
+      rafRef.current = null;
+      lastEmitRef.current = now;
+      const pending = pendingRef.current;
+      if (pending !== null) {
+        pendingRef.current = null;
+        onChange(pending);
+      }
+    };
+
+    rafRef.current = window.requestAnimationFrame(emit);
+  }, [onChange]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const commitValue = useCallback((next: number) => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    pendingRef.current = null;
+    draggingRef.current = false;
+    setLiveValue(next);
+    setTypedValue(next.toString());
+    onChange(next);
+  }, [onChange]);
 
   const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isLocked) return;
     const val = parseFloat(e.target.value);
-    if (!isNaN(val)) {
-      onChange(val);
-    }
+    if (Number.isNaN(val)) return;
+    draggingRef.current = true;
+    setLiveValue(val);
+    setTypedValue(val.toString());
+    flushPending(val);
+  };
+
+  const handleSliderCommit = () => {
+    if (isLocked) return;
+    commitValue(liveValue);
   };
 
   const handleManualInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -50,16 +108,15 @@ export const LockedSlider: React.FC<LockedSliderProps> = ({
     setTypedValue(valStr);
 
     const val = parseFloat(valStr);
-    if (!isNaN(val)) {
-      
+    if (!Number.isNaN(val)) {
       const clamped = Math.max(min, Math.min(max, val));
-      onChange(clamped);
+      setLiveValue(clamped);
+      commitValue(clamped);
     }
   };
 
   const handleManualInputBlur = () => {
-    
-    setTypedValue(value.toString());
+    setTypedValue(liveValue.toString());
   };
 
   const colorConfig = {
@@ -139,11 +196,16 @@ export const LockedSlider: React.FC<LockedSliderProps> = ({
             min={min}
             max={max}
             step={step}
-            value={value}
+            value={liveValue}
             disabled={isLocked}
             onChange={handleSliderChange}
+            onPointerUp={handleSliderCommit}
+            onMouseUp={handleSliderCommit}
+            onTouchEnd={handleSliderCommit}
+            onBlur={handleSliderCommit}
+            onKeyUp={handleSliderCommit}
             style={sliderStyle}
-            className={`w-full h-1.5 rounded-lg appearance-none transition-all outline-none ${sliderClassName} ${
+            className={`w-full h-1.5 rounded-lg appearance-none outline-none ${sliderClassName} ${
               !isLocked ? `cursor-pointer ${styles.accent} ${styles.sliderBg}` : 'cursor-not-allowed opacity-20 bg-white/5 pointer-events-none'
             }`}
           />
@@ -172,7 +234,7 @@ export const LockedSlider: React.FC<LockedSliderProps> = ({
                 ? `${styles.text} border-amber-500/20 bg-amber-500/10 focus:border-amber-500/40 focus:ring-1 focus:ring-subtle`
                 : 'text-zinc-500 border-white/5 bg-white/[0.01] cursor-not-allowed'
             }`}
-            placeholder={value.toString()}
+            placeholder={liveValue.toString()}
           />
         </div>
       </div>

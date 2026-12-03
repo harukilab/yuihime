@@ -38,6 +38,7 @@ export interface ReplyMeta {
   mood?: NeuralReplyResult['mood'];
   emotion?: NeuralReplyResult['emotion'];
   sentiment?: number;
+  animations?: string[];
   fallbackTriggered?: boolean;
   alreadyDelivered?: boolean;
 }
@@ -760,6 +761,7 @@ export class MultiChannelQueue {
         mood: processed.mood,
         emotion: processed.emotion,
         sentiment: processed.sentiment,
+        animations: processed.animations,
         fallbackTriggered: processed.fallbackTriggered === true,
         alreadyDelivered: processed.alreadyDelivered === true,
       } : undefined;

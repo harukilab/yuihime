@@ -1,6 +1,77 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.405] - 2026-12-03
+### Feature: Live2D Director: LLM keyframe timelines, expressions & Stage presets
+- New l2d_director tool with describe/play_timeline/show_expression/play_motion/stop and server-persisted preset CRUD.
+- Timeline engine applies parameters after internalModel.update so LLM curves win over motions and eye blink.
+- Director-controlled params pause procedural idle/lip-sync writes; presets appear as buttons in the Stage emote panel.
+- Added HAPPY/BAHAGIA/SENANG/SENANG aliases and documented the director workflow in the system prompt.
+
+
+## [4.404] - 2026-12-03
+### Fix: Ekspresi & wink Live2D tidak terlihat pada model Hiyori
+- Nonaktifkan auto eyeBlink library yang menimpa ParamEyeLOpen/ROpen — wink & kedip prosedural kini benar-benar terlihat.
+- Terapkan override wajah (eye smile, mouth form, cheek, brow) setelah update motion internal, sehingga ekspresi permintaan LLM tidak ditimpa kurva motion Idle/Tap.
+- Perbaiki nama parameter: ParamEyeLSmile/ParamEyeRSmile dan ParamBrowLY/ParamBrowRY (ParamEyeSmile & ParamBrowInnerY tidak ada di model Hiyori).
+- Animasi instruksi SMILE/LAUGH/BLUSH/SAD/ANGRY/SURPRISE/WAVE/SHIVER kini memicu override ekspresi prosedural; deteksi wink diperluas ke substring dan keyword teks.
+
+
+## [4.403] - 2026-12-03
+### Fix: Animasi LLM tidak sampai ke Live2D (web & Telegram)
+- NeuralInterface kini meneruskan field animations dari Cortex.think ke hasil NeuralReplyResult, sehingga result.animations tidak lagi hilang di /api/cortex/think.
+- CortexApi.think di web membuka envelope { success, result } seperti consumer lain (chat.py, cortex engine), agar response/animations/sentiment terbaca handler.
+- ReplyMeta MultiChannelQueue + broadcast remote_response_sent Telegram menyertakan animations; web menerapkannya ke avatar saat chat via Telegram.
+- Catatan: model Hiyori baru hanya punya grup motion Idle/TapBody dan tanpa Expressions, jadi keyword wajah fallback ke motion Idle/TapBody + parameter prosedural.
+
+
+## [4.402] - 2026-12-03
+### fix: Prevent Live2D auto-idle from overlapping active emotes
+- Disable pixi-live2d-display auto idle group alias; library no longer starts random idle immediately when a motion ends
+- Procedural emotes stop low-priority idle first and hold an idle lock for their full duration
+- Custom idle scheduler remains explicit and still respects instruction/procedural locks
+
+
+## [4.401] - 2026-12-03
+### fix: Slow down Live2D motion and procedural emote durations
+- Scale model update delta by LIVE2D_MOTION_SPEED=0.65 so motion clips, fades, physics, and breathing play ~1.5x slower while real-time lip sync/gaze stay untouched
+- Lengthen procedural wink (2.4s), nod (3.1s), shake (3.4s), and shiver (2.7s) for more natural VTuber pacing
+- Generic across Cubism2/Cubism3/4 models because the multiplier wraps the Live2DModel update loop
+
+
+## [4.400] - 2026-12-03
+### fix: Reduce Stage panel slider load and fix emote button overflow
+- LockedSlider batches parent updates to ~30fps via requestAnimationFrame, uses local live value for instant thumb feedback, and only commits on release/blur
+- Debounce avatar config persistence (220ms) in handleAvatarUpdate so dragging sliders no longer writes storage on every tick
+- ControlPanelDrawer: cap panel width to viewport on small screens, hide horizontal overflow, use compact wrapping emote/expression buttons with min-w-0
+
+
+## [4.399] - 2026-12-03
+### feat: Prevent idle from overriding active L2D animations
+- Live2DAvatar: stopAllMotions before playing explicit animation; raise instruction hold to 15s/4s and track timeout; block random idle cycle while animations/instruction active or within 12s of last instruction
+- Keep generic L2D motion resolution (exact/partial group match, clamped index) for cross-model compatibility
+
+
+## [4.398] - 2026-12-03
+### fix: Fix Live2D COGNITION SHELL BREAK from incompatible MOC3
+- Replace bundled Hiyori model with official CubismWebSamples Hiyori (MOC3 v3, core-compatible); old hiyori_free_t08.moc3 was MOC3 v1 and caused CubismMoc.create() failure
+- Keep hiyori_free_t08.model3.json alias for existing settings; copy updated model to dist/web; backup old model to /tmp/opencode/yuihime-backup/hiyori-model-pre-moc-fix
+- Smooth/generic idle motion cycling (12-20s, cycle actual Idle group defs) and partial-match fallback for motionGroupToPlay for cross-model L2D compatibility
+
+
+## [4.397] - 2026-12-03
+### feat: Smooth VTuber animations and generic L2D motion support
+- Live2DAvatar: smoother procedural blink/wink/nod/shake/shiver timing with eased curves; slower facial-parameter smoothing (0.065) for natural transitions
+- Animation playback: 4.2s spacing, 200ms lead-in, dynamic release (6.5s motion / 2.2s no-motion); generic motion/expression resolution by exact/partial group name for non-Hiyori models
+- Map TALK/SPEAK to no-op (lip sync handles mouth); remove Hiyori-only hardcoded fallback/URL forcing; DEFAULT_MODEL_URL fallback for any model
+
+
+## [4.396] - 2026-12-03
+### fix: Fix emote trigger loop and invalid animation mapping
+- StageTab: split manual trigger into applyAnimation + handleTriggerAnimation; dispatch yuihime_animation_triggered (record-only) and make yuihime_trigger_animation listener apply only to prevent self-dispatch loop that canceled motions every ~50ms
+- Live2DAvatar: map LAUGH/WAVE/NOD to Tap index 0 (model has one Tap motion); treat TALK/SPEAK/SPEAKING as no-op (lip sync handles mouth)
+
+
 ## [4.395] - 2026-12-03
 ### Fix: Audit Follow-up & Wait-Promise Fix
 - Memperbaiki bug kritis balasan 'tunggu' yang tidak berlanjut: flag pengiriman cron/speak yang dulu disimpan di state global dipanti menjadi turnState per-turn, sehingga tidak bocor ke percakapan berikutnya dan tidak menekan final reply.

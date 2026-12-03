@@ -1,7 +1,7 @@
 {
   "name": "yuihime",
   "private": true,
-  "version": "4.395",
+  "version": "4.405",
   "description": "YuiHime AI Engine - lightweight virtual companion with Web UI, Telegram bridge, Live2D, Cron, and System Logs.",
   "type": "module",
   "bin": "dist/server.cjs",

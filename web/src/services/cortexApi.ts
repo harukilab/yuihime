@@ -22,7 +22,13 @@ export class CortexApi {
       signal: params.signal
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const data = await res.json();
+    // The daemon wraps replies as { success, result }; unwrap so callers can read
+    // response/animations/sentiment directly (as the rest of the app expects).
+    if (data && typeof data === 'object' && data.result && typeof data.result === 'object') {
+      return { ...data.result, success: data.success };
+    }
+    return data;
   }
 
   static async dream(state: any, memories?: any[], dreams?: any[]): Promise<any> {

@@ -117,7 +117,7 @@ export const ControlPanelDrawer: React.FC<ControlPanelDrawerProps> = ({
             x: 0,
             scale: 1,
             width: isCollapsed ? '68px' : '100%',
-            maxWidth: isCollapsed ? '68px' : '360px',
+            maxWidth: isCollapsed ? '68px' : 'min(360px, calc(100vw - 2rem))',
           }}
           exit={{ opacity: 0, x: 100, scale: 0.98 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
@@ -199,7 +199,7 @@ export const ControlPanelDrawer: React.FC<ControlPanelDrawerProps> = ({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-5 custom-scrollbar bg-[#08080a]/40">
+              <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-5 custom-scrollbar bg-[#08080a]/40">
                 {activeSubTab === 'visual' && (
                   <div className="space-y-5 text-left">
                     {/* Backdrop Options */}
@@ -403,12 +403,13 @@ export const ControlPanelDrawer: React.FC<ControlPanelDrawerProps> = ({
                   <div className="space-y-5 text-left">
                     <div className="space-y-2">
                       <span className="text-[8px] uppercase tracking-[0.2em] font-mono text-white/40 font-bold block mb-1">Head Gestures</span>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 min-w-0">
                         {gestures.map((item) => (
                           <button
                             key={item.key}
                             onClick={() => handleTriggerAnimation(item.key)}
-                            className={`py-2 px-3 border rounded-xl text-left text-[11px] font-serif italic transition-all cursor-pointer bg-black/20 ${item.color}`}
+                            title={item.label}
+                            className={`min-w-0 w-full py-1.5 px-2 sm:py-2 sm:px-3 border rounded-xl text-left text-[10px] sm:text-[11px] leading-tight font-serif italic transition-colors duration-150 cursor-pointer bg-black/20 break-words ${item.color}`}
                           >
                             {item.label}
                           </button>
@@ -418,12 +419,13 @@ export const ControlPanelDrawer: React.FC<ControlPanelDrawerProps> = ({
 
                     <div className="space-y-2 border-t border-white/5 pt-4">
                       <span className="text-[8px] uppercase tracking-[0.2em] font-mono text-white/40 font-bold block mb-1">Facial Expressions</span>
-                      <div className="grid grid-cols-2 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5 min-w-0">
                         {expressions.map((item) => (
                           <button
                             key={item.key}
                             onClick={() => handleTriggerAnimation(item.key)}
-                            className={`py-2 px-2 border rounded-xl text-center text-[11px] font-serif italic transition-all cursor-pointer bg-black/20 ${item.color}`}
+                            title={item.label}
+                            className={`min-w-0 w-full py-1.5 px-2 sm:py-2 sm:px-2 border rounded-xl text-center text-[10px] sm:text-[11px] leading-tight font-serif italic transition-colors duration-150 cursor-pointer bg-black/20 break-words ${item.color}`}
                           >
                             {item.label}
                           </button>

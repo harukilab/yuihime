@@ -3,11 +3,17 @@ import * as PIXI from 'pixi.js';
 import { Live2DModel } from 'pixi-live2d-display';
 import { MoodState } from '@shared/include/types';
 import { getActiveVowel } from './vowelExtractor';
-import { getBaseUrl, resolveModelUrl, HIYORI_ALTERNATIVES } from './avatarUtils';
+import { getBaseUrl, resolveModelUrl, DEFAULT_MODEL_URL } from './avatarUtils';
 import { SpeechService } from '@web/core/speech';
 import { useSpeechSync } from './useSpeechSync';
 import { useCustomExpressions } from './useCustomExpressions';
 import { useGazeTracking } from './useGazeTracking';
+import { useL2DDirector } from './useL2DDirector';
+import { L2D_PRESET_KEY_PREFIX } from '@shared/include/l2dDirector';
+
+// Global motion playback multiplier for Live2D clips (lower = slower, more natural).
+// This scales delta time fed into the model, so motion fades, physics, and breathing all stay in sync.
+const LIVE2D_MOTION_SPEED = 0.65;
 
 // Establish PIXI globally for Live2D subsystems that expect it
 if (typeof window !== 'undefined') {
@@ -53,7 +59,7 @@ interface Live2DAvatarProps {
   isActive?: boolean;
   disableMouseTracking?: boolean;
   onLoadingStateChange: (isLoading: boolean) => void;
-  onLoadError: () => void;
+  onLoadError: (message?: string) => void;
 }
 
 export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
@@ -113,9 +119,23 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
     isSpeakingRef,
   });
 
+  // LLM-authored Live2D timelines/expressions (l2d_director tool)
+  const {
+    directorRef,
+    presetsRef,
+    attachModel,
+    detachModel,
+    playPreset,
+  } = useL2DDirector({ modelUrl });
+
   // Procedural Animation State
   const procOffset = useRef({ x: 0, y: 0, z: 0 });
   const procEyeOverride = useRef<{ left: number | null; right: number | null }>({ left: null, right: null });
+  // Base eye-open value (natural blink) used when only one eye is overridden.
+  const lastEyeOpenRef = useRef(1.0);
+  // Smoothed face values for forced expressions; re-applied after the library
+  // motion update so motions cannot overwrite LLM-requested expressions.
+  const faceOverrideRef = useRef<{ eyeSmile: number; mouthForm: number; cheek: number; browY: number } | null>(null);
 
   // Tracking refs specific to Live2D loops
   const isTypingRef = useRef(false);
@@ -145,6 +165,18 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
   const lastInstructionTimeRef = useRef<number>(0);
   const activeTimeoutsRef = useRef<any[]>([]);
   const isExecutingInstructionRef = useRef<boolean>(false);
+  const proceduralLockUntilRef = useRef<number>(0);
+
+  // Stop a playing idle motion (priority IDLE) before a procedural emote starts,
+  // but leave higher-priority instruction motions running.
+  const haltIdleMotion = () => {
+    const manager = modelRef.current?.internalModel?.motionManager;
+    if (!manager) return;
+    const priority = manager.state?.currentPriority ?? 0;
+    if (priority <= 1 && typeof manager.stopAllMotions === 'function') {
+      manager.stopAllMotions();
+    }
+  };
 
   // References for smoothing facial parameters and avoiding sudden glitches
   const smoothEyeSmile = useRef(0);
@@ -153,56 +185,84 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
   const smoothBrowInnerY = useRef(0);
 
   const performProceduralBlink = () => {
+    haltIdleMotion();
+    proceduralLockUntilRef.current = Date.now() + 550;
     let frame = 0;
+    const total = 10;
     const interval = setInterval(() => {
       frame++;
-      if (frame < 3) procEyeOverride.current = { left: 0, right: 0 };
-      else if (frame < 6) procEyeOverride.current = { left: 0.5, right: 0.5 };
-      else {
-        clearInterval(interval);
-        procEyeOverride.current = { left: null, right: null };
-      }
-    }, 40);
-  };
-
-  const performProceduralWink = () => {
-    let frame = 0;
-    const interval = setInterval(() => {
-      frame++;
-      if (frame < 5) procEyeOverride.current = { left: 0, right: 1 };
-      else if (frame < 18) procEyeOverride.current = { left: 0, right: 1 };
-      else if (frame < 28) {
-        const ratio = (frame - 18) / 10;
-        procEyeOverride.current = { left: ratio, right: 1 };
+      const t = frame / total;
+      if (t < 0.35) {
+        const p = t / 0.35;
+        const v = 1 - p * p;
+        procEyeOverride.current = { left: v, right: v };
+      } else if (t < 0.7) {
+        const p = (t - 0.35) / 0.35;
+        const v = p * (2 - p);
+        procEyeOverride.current = { left: v, right: v };
       } else {
         clearInterval(interval);
         procEyeOverride.current = { left: null, right: null };
       }
-    }, 50);
+    }, 35);
   };
 
-  const performProceduralNod = () => {
+  const performProceduralWink = () => {
+    haltIdleMotion();
+    proceduralLockUntilRef.current = Date.now() + 2700;
     let frame = 0;
+    const total = 54;
     const interval = setInterval(() => {
       frame++;
-      const decay = Math.max(0, 1 - frame / 40);
-      procOffset.current.y = Math.sin(frame * 0.2) * 22 * decay;
-      procOffset.current.z = Math.sin(frame * 0.1) * 5 * decay;
-      if (frame >= 40) {
+      const t = frame / total;
+      if (t < 0.2) {
+        const p = t / 0.2;
+        procEyeOverride.current = { left: Math.max(0, 1 - p * 1.3), right: 1 };
+      } else if (t < 0.65) {
+        procEyeOverride.current = { left: 0, right: 1 };
+      } else if (t < 1) {
+        const p = (t - 0.65) / 0.35;
+        const v = p * (2 - p);
+        procEyeOverride.current = { left: v, right: 1 };
+      } else {
         clearInterval(interval);
-        procOffset.current.y = 0;
-        procOffset.current.z = 0;
+        procEyeOverride.current = { left: null, right: null };
       }
     }, 45);
   };
 
-  const performProceduralShake = () => {
+  const performProceduralNod = () => {
+    haltIdleMotion();
+    proceduralLockUntilRef.current = Date.now() + 3400;
     let frame = 0;
+    const total = 78;
     const interval = setInterval(() => {
       frame++;
-      const decay = Math.max(0, 1 - frame / 45);
-      procOffset.current.x = Math.sin(frame * 0.25) * 28 * decay;
-      if (frame >= 45) {
+      const t = frame / total;
+      const decay = Math.max(0, 1 - t);
+      const ease = decay * decay;
+      procOffset.current.y = Math.sin(t * Math.PI * 2.2) * 14 * ease;
+      procOffset.current.z = Math.sin(t * Math.PI * 1.2) * 3 * ease;
+      if (frame >= total) {
+        clearInterval(interval);
+        procOffset.current.y = 0;
+        procOffset.current.z = 0;
+      }
+    }, 40);
+  };
+
+  const performProceduralShake = () => {
+    haltIdleMotion();
+    proceduralLockUntilRef.current = Date.now() + 3600;
+    let frame = 0;
+    const total = 84;
+    const interval = setInterval(() => {
+      frame++;
+      const t = frame / total;
+      const decay = Math.max(0, 1 - t);
+      const ease = decay * decay;
+      procOffset.current.x = Math.sin(t * Math.PI * 3) * 16 * ease;
+      if (frame >= total) {
         clearInterval(interval);
         procOffset.current.x = 0;
       }
@@ -210,18 +270,23 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
   };
 
   const performProceduralShiver = () => {
+    haltIdleMotion();
+    proceduralLockUntilRef.current = Date.now() + 3000;
     let frame = 0;
+    const total = 90;
     const interval = setInterval(() => {
       frame++;
-      const decay = Math.max(0, 1 - frame / 50);
-      procOffset.current.x = Math.sin(frame * 1.5) * 4.5 * decay;
-      procOffset.current.y = Math.cos(frame * 1.7) * 3.0 * decay;
-      if (frame >= 50) {
+      const t = frame / total;
+      const decay = Math.max(0, 1 - t);
+      const ease = decay * decay;
+      procOffset.current.x = Math.sin(t * Math.PI * 10) * 2.8 * ease;
+      procOffset.current.y = Math.cos(t * Math.PI * 11) * 1.8 * ease;
+      if (frame >= total) {
         clearInterval(interval);
         procOffset.current.x = 0;
         procOffset.current.y = 0;
       }
-    }, 25);
+    }, 30);
   };
 
   const clearActiveTimeouts = () => {
@@ -272,6 +337,18 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
           
           lastInstructionTimeRef.current = Date.now();
 
+          // Director preset requested from the Stage panel (l2d_preset:<id>)
+          if (lowerAnim.startsWith(L2D_PRESET_KEY_PREFIX)) {
+            const preset = presetsRef.current.find(p => p.id === anim.slice(L2D_PRESET_KEY_PREFIX.length));
+            if (preset) playPreset(preset);
+            const releaseMs = 4000;
+            const tid = setTimeout(() => {
+              isExecutingInstructionRef.current = false;
+            }, releaseMs);
+            activeTimeoutsRef.current.push(tid);
+            return;
+          }
+
           // Gaze offsets
           if (lowerAnim.includes('left') || lowerAnim.includes('kiri')) gazeOverrideRef.current = { x: -0.8, y: 0.1 };
           else if (lowerAnim.includes('right') || lowerAnim.includes('kanan')) gazeOverrideRef.current = { x: 0.8, y: 0.1 };
@@ -284,9 +361,11 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
              gazeTimeoutRef.current = setTimeout(() => { gazeOverrideRef.current = null; }, 3500);
           }
 
-          if (lowerAnim === 'blink' || lowerAnim === 'kedip') performProceduralBlink();
-          else if (lowerAnim === 'wink') performProceduralWink();
-          else if (lowerAnim === 'shiver' || lowerAnim === 'gemetar') performProceduralShiver();
+          // LLM animations can carry variants like "wink_l", "playful_wink" — match
+          // by substring so they still trigger the procedural wink.
+          if (lowerAnim.includes('wink')) performProceduralWink();
+          else if (lowerAnim.includes('blink') || lowerAnim === 'kedip') performProceduralBlink();
+          else if (lowerAnim.includes('shiver') || lowerAnim.includes('gemetar')) performProceduralShiver();
 
           let expressionToPlay = '';
           let motionGroupToPlay = '';
@@ -302,30 +381,42 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
             motionIndexToPlay = Number(matchingCustomExpr.motionIndex) || 0;
             if (matchingCustomExpr.key === 'nod' || matchingCustomExpr.key.includes('nod') || matchingCustomExpr.key.includes('angguk')) triggerNod = true;
             if (matchingCustomExpr.key === 'shake' || matchingCustomExpr.key.includes('shake') || matchingCustomExpr.key.includes('geleng')) triggerShake = true;
-          } else if (lowerAnim.includes('smile') || lowerAnim.includes('senyum')) {
+          } else if (lowerAnim.includes('smile') || lowerAnim.includes('senyum') || lowerAnim.includes('happy') || lowerAnim.includes('bahagia') || lowerAnim.includes('senang') || lowerAnim.includes('gembira')) {
             expressionToPlay = 'f01';
             motionGroupToPlay = 'Idle';
             motionIndexToPlay = 1;
+            tempExpressionOverride.current = { name: 'happy', weight: 0.85, endTime: Date.now() + 3000 };
           } else if (lowerAnim.includes('laugh') || lowerAnim.includes('tawa') || lowerAnim.includes('ketawa') || lowerAnim.includes('tertawa') || lowerAnim.includes('haha') || lowerAnim.includes('wkwk')) {
             expressionToPlay = 'f02';
             motionGroupToPlay = 'Tap';
-            motionIndexToPlay = 1;
+            motionIndexToPlay = 0;
+            performProceduralBlink();
+            tempExpressionOverride.current = { name: 'happy', weight: 1.0, endTime: Date.now() + 3000 };
           } else if (lowerAnim.includes('embarrassed') || lowerAnim.includes('malu') || lowerAnim.includes('blush') || lowerAnim.includes('uwu') || lowerAnim.includes('salting')) {
             expressionToPlay = 'f07';
             motionGroupToPlay = 'Idle';
             motionIndexToPlay = 2;
+            gazeOverrideRef.current = { x: Math.random() < 0.5 ? -0.6 : 0.6, y: 0.4 };
+            if (gazeTimeoutRef.current) clearTimeout(gazeTimeoutRef.current);
+            gazeTimeoutRef.current = setTimeout(() => { gazeOverrideRef.current = null; }, 2500);
+            tempExpressionOverride.current = { name: 'relaxed', weight: 0.2, endTime: Date.now() + 3500 };
+            tempBlushOverride.current = { weight: 0.9, endTime: Date.now() + 3500 };
           } else if (lowerAnim.includes('angry') || lowerAnim.includes('marah') || lowerAnim.includes('kesal') || lowerAnim.includes('sebal') || lowerAnim.includes('benci')) {
             expressionToPlay = 'f05';
             motionGroupToPlay = 'Tap';
             motionIndexToPlay = 0;
+            tempExpressionOverride.current = { name: 'angry', weight: 0.9, endTime: Date.now() + 3500 };
           } else if (lowerAnim.includes('sad') || lowerAnim.includes('sedih') || lowerAnim.includes('hiks') || lowerAnim.includes('kecewa')) {
             expressionToPlay = 'f03';
             motionGroupToPlay = 'Idle';
             motionIndexToPlay = 2;
+            tempExpressionOverride.current = { name: 'sad', weight: 0.85, endTime: Date.now() + 4000 };
           } else if (lowerAnim.includes('surprise') || lowerAnim.includes('kaget') || lowerAnim.includes('terkejut') || lowerAnim.includes('serius')) {
             expressionToPlay = 'f06';
             motionGroupToPlay = 'Tap';
             motionIndexToPlay = 0;
+            performProceduralBlink();
+            tempExpressionOverride.current = { name: 'relaxed', weight: 0.0, endTime: Date.now() + 2000 };
           } else if (lowerAnim.includes('think') || lowerAnim.includes('pikir') || lowerAnim.includes('mikir')) {
             expressionToPlay = 'f04';
             motionGroupToPlay = 'Idle';
@@ -333,7 +424,7 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
           } else if (lowerAnim.includes('nod') || lowerAnim.includes('angguk')) {
             expressionToPlay = 'f01';
             motionGroupToPlay = 'Tap';
-            motionIndexToPlay = 1;
+            motionIndexToPlay = 0;
             triggerNod = true;
           } else if (lowerAnim.includes('shake') || lowerAnim.includes('geleng')) {
             motionGroupToPlay = 'Idle';
@@ -343,46 +434,93 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
             expressionToPlay = 'f03';
             motionGroupToPlay = 'Idle';
             motionIndexToPlay = 2;
+            tempExpressionOverride.current = { name: 'sad', weight: 0.6, endTime: Date.now() + 3000 };
           } else if (lowerAnim.includes('wave') || lowerAnim.includes('lambai') || lowerAnim.includes('melambai') || lowerAnim.includes('greeting') || lowerAnim.includes('halo') || lowerAnim.includes('hai')) {
             expressionToPlay = 'f01';
             motionGroupToPlay = 'Tap';
-            motionIndexToPlay = 1;
+            motionIndexToPlay = 0;
+            tempExpressionOverride.current = { name: 'happy', weight: 0.7, endTime: Date.now() + 2500 };
+          } else if (lowerAnim === 'talk' || lowerAnim === 'speak' || lowerAnim === 'speaking') {
+            // Lip sync handles mouth motion; no model motion needed
+            motionGroupToPlay = '';
           }
 
-          if (expressionToPlay && typeof currentModel.expression === 'function') {
-            currentModel.expression(expressionToPlay) || currentModel.expression(expressionToPlay.toUpperCase());
-          } else if (typeof currentModel.expression === 'function') {
-            currentModel.expression(anim) || currentModel.expression(lowerAnim);
+          const tryExpression = (name: string) => {
+            if (!name || typeof currentModel.expression !== 'function') return false;
+            try {
+              const r = currentModel.expression(name);
+              if (r === false) return false;
+              const upper = name.toUpperCase();
+              if (upper !== name) currentModel.expression(upper);
+              return true;
+            } catch {
+              return false;
+            }
+          };
+
+          if (expressionToPlay) {
+            tryExpression(expressionToPlay);
+          } else {
+            // Try raw key for models with custom-named expressions
+            tryExpression(anim) || tryExpression(lowerAnim);
           }
 
           if (triggerNod) performProceduralNod();
           if (triggerShake) performProceduralShake();
 
-          let triedExact = false;
-          if (typeof currentModel.motion === 'function') {
-            const groups = Object.keys(currentModel.internalModel?.motionManager?.motionGroups || {});
-            let foundGroup = groups.find(g => g.toLowerCase() === lowerAnim);
-            if (!foundGroup) {
-              foundGroup = groups.find(g => g.toLowerCase().includes(lowerAnim));
-            }
-            if (foundGroup) {
-              currentModel.motion(foundGroup, 0, 3);
-              triedExact = true;
-            }
-            if (!triedExact && motionGroupToPlay) {
-              const fallbackGroup = groups.find(g => g.toLowerCase() === motionGroupToPlay.toLowerCase());
-              if (fallbackGroup) {
-                currentModel.motion(fallbackGroup, motionIndexToPlay, 3);
+          let motionPlayed = false;
+          const playMotion = (groupName: string, idx = 0, priority = 3) => {
+            if (!groupName || typeof currentModel.motion !== 'function') return false;
+            try {
+              const groups = Object.keys(currentModel.internalModel?.motionManager?.motionGroups || {});
+              const foundGroup = groups.find(g => g.toLowerCase() === groupName.toLowerCase());
+              if (!foundGroup) return false;
+              const defs = (currentModel.internalModel?.motionManager?.motionGroups?.[foundGroup] || []);
+              const safeIdx = defs.length > 0 ? Math.min(Math.max(0, idx), defs.length - 1) : idx;
+              const manager = currentModel.internalModel?.motionManager;
+              if (manager && typeof manager.stopAllMotions === 'function') {
+                manager.stopAllMotions();
               }
+              const res = currentModel.motion(foundGroup, safeIdx, priority);
+              motionPlayed = res !== false;
+              return motionPlayed;
+            } catch {
+              return false;
+            }
+          };
+
+          // 1) Exact group name from animation key (works for any L2D model)
+          playMotion(anim, 0, 3) || playMotion(lowerAnim, 0, 3);
+
+          // 2) Partial group match
+          if (!motionPlayed && typeof currentModel.motion === 'function') {
+            try {
+              const groups = Object.keys(currentModel.internalModel?.motionManager?.motionGroups || {});
+              const partial = groups.find(g => g.toLowerCase().includes(lowerAnim) || lowerAnim.includes(g.toLowerCase()));
+              if (partial) playMotion(partial, 0, 3);
+            } catch { /* ignore */ }
+          }
+
+          // 3) Fallback mapping (also try partial group-name match for cross-model compat)
+          if (!motionPlayed && motionGroupToPlay) {
+            if (!playMotion(motionGroupToPlay, motionIndexToPlay, 3) && typeof currentModel.motion === 'function') {
+              try {
+                const groups = Object.keys(currentModel.internalModel?.motionManager?.motionGroups || {});
+                const mg = motionGroupToPlay.toLowerCase();
+                const partial = groups.find(g => g.toLowerCase().includes(mg) || mg.includes(g.toLowerCase()));
+                if (partial) playMotion(partial, motionIndexToPlay, 3);
+              } catch { /* ignore */ }
             }
           }
 
           if (index === animations.length - 1) {
-             setTimeout(() => {
+             const releaseMs = motionPlayed ? 15000 : 4000;
+             const tid = setTimeout(() => {
                isExecutingInstructionRef.current = false;
-             }, 5000);
+             }, releaseMs);
+             activeTimeoutsRef.current.push(tid);
           }
-        }, 500 + (index * 3000));
+        }, 200 + (index * 4200));
         activeTimeoutsRef.current.push(timeout);
       });
     }
@@ -503,34 +641,49 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
           setTimeout(() => { if (active) initPixi(); }, 1000);
           return;
         } else if (active) {
-          onLoadError();
+          onLoadError('Live2D runtime failed to load (Cubism core unavailable). Check network/CSP and reload.');
           onLoadingStateChange(false);
           return;
         }
       }
 
       try {
+        const webglProbe = document.createElement('canvas').getContext('webgl') || document.createElement('canvas').getContext('experimental-webgl');
+        if (!webglProbe) {
+          onLoadError('This browser does not support WebGL, so Live2D cannot render. Try Chrome/Edge with hardware acceleration enabled, or use a WebGL-capable device.');
+          onLoadingStateChange(false);
+          return;
+        }
+
         if (!Live2DModel) {
-          onLoadError();
+          onLoadError('Live2D renderer module is unavailable.');
           onLoadingStateChange(false);
           return;
         }
 
         const resolvedUrl = resolveModelUrl(modelUrl);
         if (!resolvedUrl || resolvedUrl.trim() === '') {
-           onLoadError();
+           onLoadError('Avatar model URL is empty or invalid.');
            onLoadingStateChange(false);
            return;
         }
 
-        const app = new PIXI.Application({
-          width: pixiContainerRef.current?.clientWidth || 800,
-          height: pixiContainerRef.current?.clientHeight || 600,
-          backgroundAlpha: 0,
-          antialias: true,
-          resolution: window.devicePixelRatio || 1,
-          autoDensity: true
-        });
+        let app: PIXI.Application;
+        try {
+          app = new PIXI.Application({
+            width: pixiContainerRef.current?.clientWidth || 800,
+            height: pixiContainerRef.current?.clientHeight || 600,
+            backgroundAlpha: 0,
+            antialias: true,
+            resolution: window.devicePixelRatio || 1,
+            autoDensity: true
+          });
+        } catch (appErr: any) {
+          console.error('Live2D: PIXI/WebGL init failed:', appErr);
+          onLoadError(`WebGL renderer initialization failed: ${appErr?.message || String(appErr)}`);
+          onLoadingStateChange(false);
+          return;
+        }
 
         if (!active) {
            app.destroy(true);
@@ -539,6 +692,18 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
 
         if (!app.renderer.plugins.interaction) {
           (app.renderer.plugins as any).interaction = app.renderer.events;
+        }
+
+        const canvasEl = (app.view as HTMLCanvasElement | undefined);
+        if (canvasEl?.addEventListener) {
+          canvasEl.addEventListener('webglcontextlost', (ev) => {
+            ev.preventDefault?.();
+            console.error('Live2D: WebGL context lost');
+            if (active) {
+              onLoadError('WebGL context was lost while rendering Live2D. Disable heavy GPU extensions, enable hardware acceleration, or try another browser/device.');
+              onLoadingStateChange(false);
+            }
+          }, { once: true });
         }
 
         if (pixiContainerRef.current && active) {
@@ -649,25 +814,9 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
               crossOrigin: 'anonymous' 
             });
           } catch (m2Err) {
-            if (modelUrl.toLowerCase().includes('hiyo') || modelUrl.toLowerCase().includes('hyo')) {
-              for (const alt of HIYORI_ALTERNATIVES) {
-                if (alt === resolvedUrl || alt === secondaryUrl) continue;
-                try {
-                   model = await (Live2DModel as any).from(alt, { 
-                     autoHitTest: true, 
-                     autoFocus: !disableMouseTracking && localStorage.getItem('yuihime_disable_autofocus') !== 'true',
-                     crossOrigin: 'anonymous'
-                    });
-                   if (model) break;
-                } catch (e) {
-                   // Ignore alt model load failures
-                }
-              }
-            }
-
             if (!model) {
               try {
-                const stableUrl = getBaseUrl() + '/models/hiyori/hiyori_free_t08.model3.json';
+                const stableUrl = getBaseUrl() + DEFAULT_MODEL_URL;
                 model = await (Live2DModel as any).from(stableUrl, { 
                   autoHitTest: true, 
                   autoFocus: !disableMouseTracking && localStorage.getItem('yuihime_disable_autofocus') !== 'true',
@@ -686,6 +835,70 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
         }
 
         modelRef.current = model;
+
+        // Disable the library's automatic idle motion. It starts as soon as any motion
+        // finishes and can visibly overlap procedural emotes that are still playing.
+        // Our own idle scheduler below still calls model.motion('Idle', ...) explicitly.
+        const loadedMotionManager = model?.internalModel?.motionManager;
+        if (loadedMotionManager?.groups) {
+          loadedMotionManager.groups.idle = '__yuihime_disabled_auto_idle__';
+        }
+
+        // Disable the library's built-in eye blink. It runs inside internalModel.update(),
+        // after our parameter writes, and overwrites ParamEyeLOpen/ROpen — making
+        // procedural blinks and winks invisible. Our own blink logic drives eye openness.
+        const loadedInternalModel: any = (model as any)?.internalModel;
+        if (loadedInternalModel) {
+          loadedInternalModel.eyeBlink = undefined;
+        }
+
+        attachModel(model, resolvedUrl);
+
+        // Facial overrides are written after the library's motion/expression update;
+        // otherwise motion curves (or auto eye blink) overwrite them and LLM-requested
+        // smiles, winks and blushes never become visible.
+        const applyPostUpdateFace = () => {
+          const core: any = (model as any)?.internalModel?.coreModel;
+          if (!core || typeof core.setParameterValueById !== 'function') return;
+
+          const writeParam = (id: string, value: number) => {
+            core.setParameterValueById(id, value);
+            if (typeof core.setParamFloat === 'function') core.setParamFloat(id, value);
+          };
+
+          const nowMs = Date.now();
+          const eye = procEyeOverride.current;
+          if (eye.left !== null || eye.right !== null) {
+            const base = lastEyeOpenRef.current;
+            writeParam('ParamEyeLOpen', eye.left !== null ? eye.left : base);
+            writeParam('ParamEyeROpen', eye.right !== null ? eye.right : base);
+          }
+
+          const exprActive = !!(tempExpressionOverride.current && nowMs < tempExpressionOverride.current.endTime);
+          const blushActive = !!(tempBlushOverride.current && nowMs < tempBlushOverride.current.endTime);
+          const face = faceOverrideRef.current;
+          if (face && (exprActive || blushActive)) {
+            writeParam('ParamEyeLSmile', face.eyeSmile);
+            writeParam('ParamEyeRSmile', face.eyeSmile);
+            writeParam('ParamMouthForm', face.mouthForm);
+            writeParam('ParamCheek', face.cheek);
+            writeParam('ParamBrowLY', face.browY);
+            writeParam('ParamBrowRY', face.browY);
+          }
+
+          // Director values are applied last so LLM timelines/expressions win over motions.
+          directorRef.current?.apply(core, nowMs);
+        };
+
+        // Slow down internal Live2D motion time without touching real-time lip sync/gaze.
+        const originalModelUpdate = typeof model.update === 'function' ? model.update.bind(model) : null;
+        if (originalModelUpdate) {
+          model.update = (dt: number) => {
+            originalModelUpdate(dt * LIVE2D_MOTION_SPEED);
+            applyPostUpdateFace();
+          };
+        }
+
         app.stage.addChild(model as any);
         refitModel();
 
@@ -773,6 +986,7 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
 
         let lastIdleMotionTime = 0;
         let wasSpeaking = false;
+        let idleMotionIndex = 0;
 
         app.ticker.add(() => {
           if (modelRef.current) {
@@ -824,7 +1038,8 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
                  { keys: ['hm', 'hmm', 'em', 'pikir', 'mikir', 'mungkin', 'entahlah', 'sepertinya', 'kenapa', 'mengapa'], action: 'think' },
                  { keys: ['sedih', 'nangis', 'hiks', 'maaf', 'lemas', 'kecewa', 'sepi', 'kesepian', 'sakit'], action: 'sad' },
                  { keys: ['marah', 'kesal', 'benci', 'sebal', 'tidak suka', 'bodoh', 'berisik', 'menyebalkan'], action: 'angry' },
-                 { keys: ['malu', 'salting', 'salah tingkah', 'uwu', 'deg-deg', 'terharu', 'sayang', 'cinta'], action: 'blush' }
+                 { keys: ['malu', 'salting', 'salah tingkah', 'uwu', 'deg-deg', 'terharu', 'sayang', 'cinta'], action: 'blush' },
+                 { keys: ['wink', 'kedip mata', 'cipikiw'], action: 'wink' }
                ];
 
                for (const item of rtKeywords) {
@@ -857,6 +1072,8 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
                        gazeTimeoutRef.current = setTimeout(() => { gazeOverrideRef.current = null; }, 2500);
                        tempExpressionOverride.current = { name: 'relaxed', weight: 0.2, endTime: Date.now() + 3000 };
                        tempBlushOverride.current = { weight: 0.9, endTime: Date.now() + 3000 };
+                     } else if (item.action === 'wink') {
+                       performProceduralWink();
                      }
                      break;
                    }
@@ -879,11 +1096,21 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
             wasSpeaking = isSpeakingRef.current;
 
             const timeSinceLastInstruction = nowMs - lastInstructionTimeRef.current;
-            if (time - lastIdleMotionTime > 8 && !isPlayingAnyMotion && !isSpeakingRef.current && timeSinceLastInstruction > 6000) {
-               const idleMotions = ['Idle', 'LookAt', 'Breath', 'Shake'];
-               const randomMotion = idleMotions[Math.floor(Math.random() * idleMotions.length)];
+            const hasActiveAnim = (activeAnimationsRef.current?.length || 0) > 0 || isExecutingInstructionRef.current;
+            const proceduralBusy = nowMs < proceduralLockUntilRef.current;
+            if (time - lastIdleMotionTime > 14 && !isPlayingAnyMotion && !isSpeakingRef.current && timeSinceLastInstruction > 12000 && !hasActiveAnim && !proceduralBusy && !directorRef.current?.hasActiveTimeline()) {
                if (typeof modelRef.current.motion === 'function') {
-                  modelRef.current.motion(randomMotion, 0, 1);
+                 try {
+                   const groups = Object.keys(modelRef.current.internalModel?.motionManager?.motionGroups || {});
+                   const idleGroup = groups.find(g => g.toLowerCase() === 'idle') || groups.find(g => /idle|stand|normal/i.test(g));
+                   if (idleGroup) {
+                     const defs = modelRef.current.internalModel?.motionManager?.motionGroups?.[idleGroup] || [];
+                     if (defs.length > 0) {
+                       idleMotionIndex = (idleMotionIndex + 1) % defs.length;
+                       modelRef.current.motion(idleGroup, idleMotionIndex, 1);
+                     }
+                   }
+                 } catch { /* ignore */ }
                }
                lastIdleMotionTime = time;
             }
@@ -964,6 +1191,7 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
               }
             }
             
+            lastEyeOpenRef.current = eyeOpen;
             const finalEyeL = isSleepingStatus ? 0 : (procEyeOverride.current.left !== null ? procEyeOverride.current.left : eyeOpen);
             const finalEyeR = isSleepingStatus ? 0 : (procEyeOverride.current.right !== null ? procEyeOverride.current.right : eyeOpen);
 
@@ -971,6 +1199,9 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
                  const setParam = (id: string, value: number) => {
                    const core = modelRef.current?.internalModel?.coreModel;
                    if (!core) return;
+
+                   // An LLM timeline/expression owns this parameter right now.
+                   if (directorRef.current?.isControlled(id)) return;
 
                    let translatedId = id;
                    if (id === 'ParamAngleX') translatedId = 'PARAM_ANGLE_X';
@@ -1075,7 +1306,11 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
                  setParam('ParamBodyAngleX', (finalGazeX * 10 + bodySwayX) * movementScale);
                  setParam('ParamBodyAngleY', stepBounce * 0.8);
 
-                 if (!isPlayingAnyMotion) {
+                 const hasForcedFace =
+                   (tempExpressionOverride.current !== null && nowMs < tempExpressionOverride.current.endTime)
+                   || (tempBlushOverride.current !== null && nowMs < tempBlushOverride.current.endTime);
+
+                 if (!isPlayingAnyMotion || hasForcedFace) {
                    let joyVal = mood.joy || 0;
                    let sadnessVal = mood.sadness || 0;
                    let angerVal = mood.anger || 0;
@@ -1171,37 +1406,55 @@ export const Live2DAvatar: React.FC<Live2DAvatarProps> = ({
                      if (ov.ParamBrowInnerY?.enabled) finalBrowInnerY = Number(ov.ParamBrowInnerY.value);
                    }
 
-                   // Smooth out changes to parameters using a pleasant exponential easing
-                  const expressionSmoothing = 0.15;
+                   // Smooth facial parameter transitions for VTuber-grade natural motion
+                  const expressionSmoothing = 0.065;
                   smoothEyeSmile.current += (finalEyeSmile - smoothEyeSmile.current) * expressionSmoothing;
-                  setParam('ParamEyeSmile', smoothEyeSmile.current);
+                  // Hiyori exposes per-side eye smile params (ParamEyeLSmile/ParamEyeRSmile),
+                  // not ParamEyeSmile — writing the latter was a silent no-op.
+                  setParam('ParamEyeLSmile', smoothEyeSmile.current);
+                  setParam('ParamEyeRSmile', smoothEyeSmile.current);
                   smoothMouthForm.current += (finalMouthForm - smoothMouthForm.current) * expressionSmoothing;
                   setParam('ParamMouthForm', smoothMouthForm.current);
                   smoothCheek.current += (finalCheek - smoothCheek.current) * expressionSmoothing;
                   setParam('ParamCheek', smoothCheek.current);
                   smoothBrowInnerY.current += (finalBrowInnerY - smoothBrowInnerY.current) * expressionSmoothing;
-                  setParam('ParamBrowInnerY', smoothBrowInnerY.current);
+                  setParam('ParamBrowLY', smoothBrowInnerY.current);
+                  setParam('ParamBrowRY', smoothBrowInnerY.current);
+
+                  faceOverrideRef.current = hasForcedFace
+                    ? {
+                        eyeSmile: smoothEyeSmile.current,
+                        mouthForm: smoothMouthForm.current,
+                        cheek: smoothCheek.current,
+                        browY: smoothBrowInnerY.current,
+                      }
+                    : null;
+                 } else {
+                   faceOverrideRef.current = null;
                  }
             }
           }
         });
 
         onLoadingStateChange(false);
-      } catch (err) {
+      } catch (err: any) {
         console.error('CRITICAL: Live2D Model Initialization Failed:', err);
-        onLoadError();
+        const msg = err?.message || String(err);
+        onLoadError(`Live2D initialization failed: ${msg}`);
         onLoadingStateChange(false);
       }
     }
 
     initPixi().catch(err => {
       console.error('FAILED: Live2DAvatar Init sequence aborted:', err);
-      onLoadError();
+      const msg = (err as any)?.message || String(err);
+      onLoadError(`Live2D initialization aborted: ${msg}`);
       onLoadingStateChange(false);
     });
 
     return () => {
       active = false;
+      detachModel();
       if (resizeObserverRef.current) {
         resizeObserverRef.current.disconnect();
         resizeObserverRef.current = null;

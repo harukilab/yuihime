@@ -21,6 +21,7 @@ export interface NeuralReplyResult {
   mood?: MoodState;
   emotion?: EmotionState;
   sentiment?: number;
+  animations?: string[];
   fallbackTriggered?: boolean;
   alreadyDelivered?: boolean;
 }
@@ -539,6 +540,13 @@ export class NeuralInterface {
       options
     );
 
+    // Preserve the LLM's animation directives so the web UI can drive Live2D.
+    // Without this, the result object below drops them and result.animations is
+    // always undefined on the client.
+    const replyAnimations: string[] = Array.isArray(result.animations)
+      ? result.animations.filter((a: any) => typeof a === 'string' && a.trim().length > 0)
+      : [];
+
     if (result.systemHealth) {
       state.systemHealth = result.systemHealth;
     }
@@ -728,6 +736,7 @@ export class NeuralInterface {
           mood: updatedMood,
           emotion: updatedEmotion,
           sentiment: updatedSentiment,
+          animations: replyAnimations,
           fallbackTriggered: true,
         };
       }
@@ -738,6 +747,7 @@ export class NeuralInterface {
           mood: updatedMood,
           emotion: updatedEmotion,
           sentiment: updatedSentiment,
+          animations: replyAnimations,
           fallbackTriggered: false,
           alreadyDelivered: true,
         };
@@ -770,6 +780,7 @@ export class NeuralInterface {
         mood: updatedMood,
         emotion: updatedEmotion,
         sentiment: updatedSentiment,
+        animations: replyAnimations,
         fallbackTriggered: result.fallbackTriggered === true,
         alreadyDelivered: handledBySpeak,
       };
@@ -780,6 +791,7 @@ export class NeuralInterface {
       mood: updatedMood,
       emotion: updatedEmotion,
       sentiment: updatedSentiment,
+      animations: replyAnimations,
       fallbackTriggered: result.fallbackTriggered === true,
       alreadyDelivered: handledBySpeak,
     };

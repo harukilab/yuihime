@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { AvatarConfig, AgentState, Memory, ChatSession } from '@shared/include/types';
 import { StorageService } from '@shared/drivers/storage';
+import { L2D_PRESET_KEY_PREFIX, type L2DPreset } from '@shared/include/l2dDirector';
+import { fetchDirectorPresets } from '@web/services/l2dDirectorApi';
 import { SpeechService } from '@web/core/speech';
 import { 
   GESTURES_STATIC_DATA, 
@@ -507,6 +509,16 @@ export const StageTab: React.FC<StageTabProps> = ({
 
   const [playingPresetId, setPlayingPresetId] = useState<string | null>(null);
   const [playingStepIndex, setPlayingStepIndex] = useState<number>(-1);
+  const [directorPresets, setDirectorPresets] = useState<L2DPreset[]>([]);
+
+  useEffect(() => {
+    const loadDirectorPresets = () => {
+      void fetchDirectorPresets().then(setDirectorPresets);
+    };
+    loadDirectorPresets();
+    window.addEventListener('yuihime_l2d_presets_changed', loadDirectorPresets);
+    return () => window.removeEventListener('yuihime_l2d_presets_changed', loadDirectorPresets);
+  }, []);
 
   useEffect(() => {
     const handleUpdate = () => {
@@ -536,6 +548,11 @@ export const StageTab: React.FC<StageTabProps> = ({
 
   const expressions = [
     ...EXPRESSIONS_STATIC_DATA,
+    ...directorPresets.map(preset => ({
+      label: `${preset.name} (Director)`,
+      key: `${L2D_PRESET_KEY_PREFIX}${preset.id}`,
+      color: 'border-cyan-500/25 text-cyan-400 hover:bg-cyan-500/10 shadow-[0_0_8px_rgba(34,211,238,0.05)] font-bold'
+    })),
     ...customExpressions.map(e => ({
       label: `${e.label} (Custom)`,
       key: e.key,
@@ -543,15 +560,19 @@ export const StageTab: React.FC<StageTabProps> = ({
     }))
   ];
 
-  const handleTriggerAnimation = (animKey: string) => {
+  const applyAnimation = (animKey: string) => {
     console.log(`[STAGE] Manual emote trigger: ${animKey}`);
     // Clear and set to trigger immediate React useEffect tracking inside VTuberAvatar
     setAnimations([]);
     setTimeout(() => {
       setAnimations([animKey]);
-      // Also dispatch a custom event to notify listeners (e.g. macro recorder)
-      window.dispatchEvent(new CustomEvent('yuihime_trigger_animation', { detail: { anim: animKey } }));
     }, 50);
+  };
+
+  const handleTriggerAnimation = (animKey: string) => {
+    applyAnimation(animKey);
+    // Notify listeners (e.g. macro recorder) without re-entering this handler
+    window.dispatchEvent(new CustomEvent('yuihime_animation_triggered', { detail: { anim: animKey } }));
   };
 
   const handlePlayPreset = async (preset: any) => {
@@ -561,7 +582,7 @@ export const StageTab: React.FC<StageTabProps> = ({
     for (let i = 0; i < preset.steps.length; i++) {
       setPlayingStepIndex(i);
       const step = preset.steps[i];
-      handleTriggerAnimation(step.animationId);
+      applyAnimation(step.animationId);
       
       await new Promise(resolve => setTimeout(resolve, step.delay));
     }
@@ -574,7 +595,8 @@ export const StageTab: React.FC<StageTabProps> = ({
     const handleGlobalTrigger = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (detail && detail.anim) {
-        handleTriggerAnimation(detail.anim);
+        // Apply only; do not re-dispatch to avoid trigger loops
+        applyAnimation(detail.anim);
       }
     };
     window.addEventListener('yuihime_trigger_animation', handleGlobalTrigger);

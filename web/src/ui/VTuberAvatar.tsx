@@ -85,7 +85,7 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
   const [internalIsSpeaking, setInternalIsSpeaking] = useState(false);
   const isSpeaking = externalIsSpeaking ?? internalIsSpeaking;
   const [volume, setVolume] = useState(0);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -203,14 +203,14 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
     setIsLoading(loading);
   };
 
-  const handleLoadError = () => {
-    setLoadError(true);
+  const handleLoadError = (message?: string) => {
+    setLoadError(message || 'The target body shell could not be compiled or found locally.');
     setIsLoading(false);
   };
 
   // Reset error when model changes
   useEffect(() => {
-    setLoadError(false);
+    setLoadError(null);
     setIsLoading(true);
   }, [modelUrl]);
 
@@ -305,13 +305,13 @@ export const VTuberAvatar: React.FC<VTuberAvatarProps> = ({
               <h4 className="text-white font-mono text-sm font-semibold tracking-wide mb-1 uppercase">
                 COGNITION SHELL BREAK
               </h4>
-              <p className="text-gray-400 text-xs leading-relaxed mb-4">
-                The target body shell could not be compiled or found locally.
+              <p className="text-gray-400 text-xs leading-relaxed mb-4 break-words">
+                {loadError}
               </p>
               
               <button 
                 onClick={() => {
-                  setLoadError(false);
+                  setLoadError(null);
                   setIsLoading(true);
                 }}
                 className="w-full py-2 px-4 rounded-lg bg-red-500/20 hover:bg-red-500/30 active:scale-95 border border-red-500/30 text-red-300 font-mono text-xs transition duration-150"

@@ -463,9 +463,12 @@ export function useAppEffects(
     });
 
     const unsubRemoteResp = socketService.on('remote_response_sent', (data: any) => {
-      const { reply, channel } = data || {};
+      const { reply, channel, animations } = data || {};
       if (reply) {
         chat.addLog('agent', `[Yui - ${channel}]: ${reply}`);
+      }
+      if (Array.isArray(animations) && animations.length > 0) {
+        s.setAnimations(animations);
       }
     });
 

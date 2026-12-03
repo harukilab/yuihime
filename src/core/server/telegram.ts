@@ -895,7 +895,8 @@ export async function initializeBot(activeDb?: any, force = false, dropPending =
                  data: {
                    reply: response,
                    channel: chatType,
-                   contextId
+                   contextId,
+                   animations: meta?.animations || []
                  }
                });
              } catch (_) {}

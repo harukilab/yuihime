@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "lightpanda": {
+      "commit": "84dea217a067fd88b82ef27c721d4e14fff6c167",
+      "computedHash": "eaca5ded812bbe5864d8f24b1d8b42864da1ed6f1176bdfb5a5e9e240e307eba",
+      "skillPath": "SKILL.md",
+      "source": "lightpanda-io/agent-skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
