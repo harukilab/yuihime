@@ -1,6 +1,12 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.408] - 2026-12-03
+### Fix: Remote replies hidden in web chat feed, subtitle and TTS
+- remote_response_sent/remote_message_received were prefixed with [Yui - channel] / [channel], which addLog classifies as system logs, so LLM replies from live ingest and Telegram never reached the chat feed.
+- Handlers now use addLogDirect with plain text, so replies render in the feed, become the active subtitle, and trigger SpeechService TTS.
+
+
 ## [4.407] - 2026-12-03
 ### Docs: README refresh: align with current core stack
 - Add Live2D avatar, l2d_director, TTS and universal live ingest sections; architecture tree updated (web/src/app, ui/avatar, tts, liveIngestRouter).

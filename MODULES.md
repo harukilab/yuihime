@@ -212,3 +212,4 @@ Peta struktur direktori pasca-pemisahan Web UI ↔ Daemon (lihat UPDATE_LOG `[4.
 - `l2d_director — Remotion-style Live2D control (shared/include/l2dDirector schema, src/modules/L2DDirectorToolModule tool, web timeline engine/hook, Stage preset buttons)`
 - `shared/include/liveIngest.ts, src/core/server/routes/liveIngestRouter.ts, src/modules/LiveIngestModule.ts, tools/live_bridge.py — universal multi-platform livestream ingest`
 - `README.md — documentation alignment`
+- `web/src/app/effects.ts — remote socket handlers`

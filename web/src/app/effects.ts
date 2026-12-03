@@ -459,14 +459,18 @@ export function useAppEffects(
     const unsubRemoteMsg = socketService.on('remote_message_received', (data: any) => {
       const { senderName, message, channel } = data || {};
       if (message) {
-        chat.addLog('user', `[${channel}] @${senderName}: ${message}`);
+        const label = senderName ? (channel ? `${senderName} (${channel})` : senderName) : (channel || 'Remote');
+        chat.addLogDirect('user', `${label}: ${message}`);
       }
     });
 
     const unsubRemoteResp = socketService.on('remote_response_sent', (data: any) => {
       const { reply, channel, animations } = data || {};
       if (reply) {
-        chat.addLog('agent', `[Yui - ${channel}]: ${reply}`);
+        // Plain text only: bracketed prefixes are classified as system logs and
+        // never reach the chat feed, subtitle, or TTS.
+        chat.addLogDirect('agent', reply);
+        if (channel) console.log(`[REMOTE_RESPONSE] ${channel}: ${reply.slice(0, 80)}`);
       }
       if (Array.isArray(animations) && animations.length > 0) {
         s.setAnimations(animations);

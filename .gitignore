@@ -25,3 +25,6 @@ release/
 # opencode session dumps / local scratch debug
 session-ses_*.md
 tools/tester/
+
+# local IDE settings (Qoder)
+.qoder/
