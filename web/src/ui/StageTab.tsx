@@ -19,6 +19,7 @@ import {
 
 import { TopWaveBanner } from './stage/TopWaveBanner';
 import { RightDockActions } from './stage/RightDockActions';
+import { RoomView } from './room/RoomView';
 import { LiveChatFeed } from './stage/LiveChatFeed';
 import { ControlPanelDrawer } from './stage/ControlPanelDrawer';
 import { BottomConversationDrawer } from './stage/BottomConversationDrawer';
@@ -200,6 +201,7 @@ export const StageTab: React.FC<StageTabProps> = ({
   const [showConversations, setShowConversations] = useState(false);
   const [hiddenLogIds, setHiddenLogIds] = useState<string[]>([]);
   const [activeSubTab, setActiveSubTab] = useState<'visual' | 'gestures'>('visual');
+  const [roomOpen, setRoomOpen] = useState(false);
 
   const [prepareForTraining, setPrepareForTraining] = useState(false);
 
@@ -980,6 +982,7 @@ export const StageTab: React.FC<StageTabProps> = ({
         onOpenSettings={() => {
           if (setActiveTab) setActiveTab('settings');
         }}
+        onOpenRoom={() => setRoomOpen(true)}
         isPanelOpen={isPanelOpen}
         setIsPanelOpen={setIsPanelOpen}
         showChatFeed={showChatFeed}
@@ -1189,6 +1192,8 @@ export const StageTab: React.FC<StageTabProps> = ({
         handleCustomUrlChange={handleCustomUrlChange}
         addLog={addLog}
       />
+
+      {roomOpen && <RoomView onClose={() => setRoomOpen(false)} />}
     </div>
   );
 };

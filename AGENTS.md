@@ -1,108 +1,48 @@
-# Agent Instructions — YuiHime
+# AGENTS.md
 
-# ⚠️ Language Policy (PALING PENTING — baca dulu sebelum menulis apa pun)
-- **UI, code, log, prompt**: gunakan **EN** (English). **Comment (komentar) kode** dan **console.log / log message** juga **wajib EN**.
-- Bahasa **ID** (Indonesia) HANYA untuk **UPDATE_LOG.md** — di luar itu semua pakai EN.
-- **Yui mendukung EN / JP / ID** — dominan **EN** (lebih banyak EN). Balasan Yui mengikuti bahasa user: EN default, ID/JP bila user berbicara ID/JP.
+This file provides guidance to the AI agent when working with code in this repository.
 
-## Structure
-- `server.ts` = daemon entrypoint (Express + WS). UI is served alongside unless `--no-ui`.
-- `web/` is a separate Vite React app (builds to `dist/web`). `src/App.tsx` is an empty shell; real UI lives in `web/src/app/` (state, handlers, effects, controller, layout).
-- `src/` = daemon only. `shared/` (`@shared/*`) acts as the only cross-boundary layer between daemon and web.
+## Language policy (read first)
+- UI text, code, identifiers, comments, `console.log` and LLM prompts are **English only**.
+- Indonesian is allowed **only** in `UPDATE_LOG.md`.
+- Replies to the user follow their language (EN default, JP/ID when they use it). Never hardcode the character name ("Yui"/"Yuihime") in prompts, cron boilerplate or user-facing strings: use `${characterName}` and resolve it with `injectCharacterName()` from `src/core/kernel/characterName.ts`.
 
-## Module Registration
-- Modules auto-register via `RegistryInitializer.ts` (Vite glob in browser, filesystem scan in Node). Each driver/provider/addon is a standalone file (`src/drivers/ai-providers/*.ts`, `src/drivers/tools/*/index.ts`, `addons/*`, `src/modules/*.ts`).
-- **Never edit manual registration.**
+## Architecture boundaries
+- `server.ts` is the daemon (Express + WS); `web/` is a separate Vite React app built to `dist/web`. `shared/` (`@shared/*`) is the only cross-boundary layer.
+- `web/src/**` must never import backend modules (`src/core/**`, `src/drivers/**`, `shared/drivers/**`, Node builtins); talk to the daemon only through REST or WebSocket.
+- Core services and agent definitions must be **statically imported** from `server.ts` / `RegistryInitializer.ts`. Dynamic `import()` of `./cortex.js`, `database.js`, agent definitions or `fast-glob` patterns causes `ERR_MODULE_NOT_FOUND` in the bundled `dist/server.cjs`. In Vite-consumed files, also use static Node builtin imports (browser stubs come from `serverModuleStubPlugin`).
+- Do not modify `web/vite.config.ts`.
+- Modules auto-register through `RegistryInitializer.ts`. Never add manual registration; add standalone driver/provider/module files instead.
+- Treat `server.ts`, `web/src/app/layout.tsx` and `src/core/kernel/` as infrastructure; do not put feature logic there.
 
 ## Commands
-- `npm run dev` — daemon + Vite dev middleware
-- `npm run build` — builds web (`dist/web`) then server (`dist/server.cjs`)
-- `npm run build:bin` — single binary via `pkg`
-- `npm run lint` — `tsc --noEmit`
-- Tests in `tools/tester/` are standalone and run with `tsx` (no test framework configured).
-- `python3 tools/update_log.py` — prepend `UPDATE_LOG.md` entry
-- `python3 tools/push_gh.py` — update logs + git add/commit/push. Usage details in `tools/README.md` (see `push_gh.py usage`).
-- Deploy & verify after every change (build → restart daemon → health check):
-  `npm run build 2>&1 | tail -3 && tools/yui-daemon.sh restart 2>&1 | tail -3 && curl -s http://127.0.0.1:3000/api/health; echo`
-- **Build server-only**: jika perubahan hanya di sisi server/daemon (bukan `web/`), pakai `npm run build:server` (jauh lebih cepat dari `npm run build`). Jika menyentuh `web/` atau `shared/`, tetap `npm run build`.
+- `npm run build` — web, then server. Use `npm run build:server` for daemon-only changes; any change under `web/` or `shared/` needs the full build.
+- `npm run lint` — `tsc --noEmit`.
+- Tests in `tools/tester/` are standalone tsx scripts (`npx tsx tools/tester/<file>.ts`); there is no test framework.
+- Deploy after every change: `npm run build 2>&1 | tail -3 && tools/yui-daemon.sh restart 2>&1 | tail -3 && curl -s http://127.0.0.1:3000/api/health; echo`
+- `python3 tools/update_log.py --type ... --title ... --bullet ...` bumps `package.json`, `shared/constants.ts`, `README.md` and prepends `UPDATE_LOG.md`. Run it for every change, then rebuild/restart so the version is live.
+- `python3 tools/push_gh.py` updates logs and commits/pushes (usage in `tools/README.md`).
 
-## Paths & Config
-- Path aliases (tsconfig.json): `@/*` → `src/*`, `@shared/*` → `shared/*`, `@web/*` → `web/src/*`
-- `web/vite.config.ts` has AI Studio specific HMR/watch config. Do not modify.
-- Default operational data: `~/.yuihime/` (absolute). CLI overrides: `--db-path`, `--config`, `--addons`, `--agent`, `--port`.
-- Config file: `~/.yuihime/data/config.toml` (or `$YUIHIME_CONFIG`). This is the permanent source of truth.
-- Default constants live in `shared/constants.ts`.
-- `.yuihime/` is gitignored but `!/**/config.toml` is explicitly untracked-allowed.
-- `bun.lock` exists; project uses npm.
+## Code rules
+- Extract LLM JSON with `raw.match(/\{[\s\S]*\}/)` before `JSON.parse()`.
+- All generation goes through `ProviderGatewayModule`; modules use `context.think`, never a provider's `generate`.
+- Module settings come from `configSchema` (auto-rendered); do not hardcode them in `ModularSettings.tsx`.
+- Register prompts with `PromptRegistry` (`register`/`compile`), expose prompt text as a `textarea` in `configSchema`, and always provide a fallback. Internal instructions stay in English.
+- Split files over 1300 lines. `src/core/cortex/cortexThinkEngine.ts` is a known exception; do not split it without a refactoring plan.
+- `StandardizedProcessor` is exported as `NeuralProcessor` from `src/core/kernel/processor.ts`.
+- When a user reports a bug, start a fresh todo list instead of reusing older tasks.
 
-## Native Dependencies
-- `better-sqlite3` requires native rebuild on ARM or fresh install. Run `npm install` to build.
+## Repo etiquette
+- Before editing core files, back them up to `/tmp/opencode/yuihime-backup/` as `<dir>-<file>.pre-<theme>.bak`. Backups capture the state before that phase's edits; never delete earlier-phase backups without user approval.
+- `UPDATE_LOG.md` is huge: read only lines 1–15 (at most 1–35 for review).
+- Version is `Major.Minor` in `package.json` and `UPDATE_LOG.md`; `update_log.py` bumps minor, use major for architecture refactors (reset minor to 0).
+- Update `MODULES.md` when adding/changing modules, and keep feature docs (e.g. `docs/ROOM_PORTING.md`) in sync.
 
-## 📐 Architecture & Bundling Guidelines
-
-1. **Strict Frontend/Backend Isolation:**
-   - Web files (`web/src/**`) MUST NEVER statically or dynamically import Node.js backend modules (`src/core/**`, `shared/drivers/**`, `fs`, `path`).
-   - Any backend communication from the UI must happen exclusively via HTTP REST endpoints (`fetch()`) or WebSockets.
-
-2. **Bundling & Relative Resolution Strategy:**
-   - Avoid absolute dynamic paths such as `import('/home/.../dist/cortex.js')` or `import(`${process.cwd()}/database.js`)`.
-   - All core services (`database`, `cortex`, `storageServer`, agent definitions) MUST be statically imported at the entrypoint level (`server.ts`) so `esbuild` bundles them directly into `dist/server.cjs`.
-   - Never rely on raw `src/*.ts` files existing in the runtime directory after compilation.
-
-3. **LLM Output Sanitization:**
-   - All JSON responses received from AI models must be sanitized via regex (`/\{[\s\S]*\}/`) prior to calling `JSON.parse()` to handle markdown code fences (` ```json ... ``` `) gracefully.
-
-4. **Graceful Shutdown & Signal Handling:**
-   - Always ensure WebSocket servers and Telegram polling clients handle `EADDRINUSE` and `SIGINT`/`SIGTERM` to prevent lingering processes on restart.
-
-## Modularity Rules
-- **Immutable Core**: `server.ts`, `web/src/app/layout.tsx`, `src/core/kernel/` are infrastructure only.
-- **File Splitting SOP**: split any code file > 1300 lines. Exception: `src/core/cortex/cortexThinkEngine.ts` (~1783 lines) is currently monolitic — do not split without a refactoring plan.
-- **Dynamic Settings**: each module exposes `configSchema` (type, label, default). UI auto-renders from it. Do NOT hardcode settings in `ModularSettings.tsx`.
-- **Prompt Registry**: register prompts via `PromptRegistry.getInstance().register('id:key', template)`. Expose as `textarea` in `configSchema`. Use `PromptRegistry.getInstance().compile(id, vars)`. Always provide a default fallback.
-- **LLM Centralization**: all AI generation must pass through `ProviderGatewayModule`. Modules must use `context.think`, not direct provider `generate` calls.
-- **StandardizedProcessor** is exported as `NeuralProcessor` from `src/core/kernel/processor.ts`.
-- **English internal prompts**: all system instructions and correction keywords are in English.
-- **Character name via `${characterName}` placeholder**: NEVER hardcode the character's name (e.g. "Yui", "Yuihime") in prompt templates / cron boilerplate / user-facing strings. Use the `${characterName}` placeholder and resolve it with `injectCharacterName()` from `src/core/kernel/characterName.ts` (reads the configured name with `AI_NAME` fallback). Applies to `resolveCronJobPrompt`, scheduler boilerplate, speak/status_update tool text, and any LLM-facing instructions that reference the assistant's own name.
-- **Agent replies to user**: follow the user's language — Yui supports **EN / JP / ID**, mostly **EN**; default EN, switch to ID/JP when the user speaks ID/JP. ID is allowed only in UPDATE_LOG.md.
-- **No dynamic imports for agent definitions**: `src/core/agents/definitions/*.ts` must use static `import` statements in `RegistryInitializer.ts`. Dynamic `import()` with `fast-glob` glob patterns causes `ERR_MODULE_NOT_FOUND` in `dist/server.cjs` because esbuild bundles the logic inline but runtime glob resolution looks for raw `.ts` files outside `dist/`.
-- **No dynamic imports for database.js**: `src/core/database.ts` must use static `import` statements. Dynamic `import()` with relative paths like `../../database.js` causes `ERR_MODULE_NOT_FOUND` in `dist/server.cjs` because Node.js resolves the path relative to the bundled CJS output directory instead of the source tree.
-- **No dynamic imports for Node.js builtins in Vite context**: In files consumed by Vite (browser build), dynamic `await import('fs')`, `await import('path')`, or `await import('module')` trigger rollup warnings about "dynamic import will not move module into another chunk". Use static imports (`import fs from 'fs'`, etc.) and rely on `serverModuleStubPlugin` in `web/vite.config.ts` to provide browser stubs.
-- **No dynamic import of `./cortex.js`**: Use static `import { Cortex } from './cortex.js'` in `RegistryInitializer.ts`. Dynamic `import('./cortex.js')` causes `ERR_MODULE_NOT_FOUND` at runtime in `dist/server.cjs`.
-- **Regex sanitize JSON.parse for LLM responses**: Before `JSON.parse()` on raw LLM output (especially in DYNAMIC_SYNTHESIS and monologue-stripping paths), use `rawResponse.match(/\{[\s\S]*\}/)` to extract the valid JSON object first, handling markdown code fences and stray text safely.
-- **Always create a new todo list when fixing errors**: When a user reports a bug or error, start a fresh todo list to track the investigation and fix steps. Do not reuse todos from previous tasks.
-
-## Reference Docs (baca dulu sebelum kerja)
-- **`tools/README.md`** — referensi semua script di `tools/` (daemon, watchdog, data injector, mood, outfit, inventory, python utils). Baca sebelum memakai/membuat script tools.
-- **`scripts/README.md`** — referensi script di `scripts/` (boot, install, pm2 setup/restore).
-- **`docs/API_QUICKREF.md`** — quick-reference REST API (health, state, memories, AI/TTS, tools/shell, addons, cron, telegram, settings, DB). Baca sebelum memanggil endpoint API.
-- **`tools/yui-data.md`** — skema path + contoh perintah `tools/yui-data.sh` (get/set/push/add/sys/vbody). Gunakan tool ini untuk baca/tulis state (mood, emotion, systemHealth, inventory, virtual body) daripada buka DB langsung.
-- **`~/.yuihime/user_data/yui_status.md`** — snapshot status Yui (vitals/mood/emotion/relation/virtual body). Refresh dengan `tools/yui-status.sh gen`. Agent eksternal cukup baca file ini tanpa query DB.
-- **`docs/API_ENDPOINTS.md`** — blueprint detail semua endpoint (976 baris, bila butuh detail per-router).
-
-## Logging & Docs
-- `UPDATE_LOG.md` is very large. **Only read lines 1–15.** To prepend, edit below the `---` line (line 5). For review, read at most lines 1–35.
-- **Always update `UPDATE_LOG.md` via `python3 tools/update_log.py` on every change.** This is not optional.
-- `MODULES.md`: update when adding or changing modules.
-
-## Backup SOP (wajib sebelum edit file utama)
-- **Backup selalu ke `/tmp/opencode/yuihime-backup/`** sebelum mengedit file inti (server.ts, cortexThinkEngine.ts, database.ts, openaiTools.ts, generateSegment.ts, provider drivers, PromptRegistry.ts, dst.).
-- Konvensi nama: `<dir>-<file>.pre-<tema>.bak` (mis. `core-cortex-cortexThinkEngine.ts.pre-native-ph3.bak`, `core-PromptRegistry.ts.pre-native-ph3.bak`).
-- Backup mencerminkan state SEBELUM perubahan pada fase/edisi tersebut — bukan snapshot terbaru.
-- Setelah edit selesai & diverifikasi (lint/build/test), backup lama boleh diganti backup baru untuk fase berikutnya. Jangan pernah menghapus backup fase terdahulu tanpa persetujuan user.
-- Sebelum tiap fase lanjutan: `ls /tmp/opencode/yuihime-backup/` untuk memastikan backup file target yang akan diubah sudah ada.
-
-## Watchdog & Daemon Ops
-- **`tools/yui-watchdog.sh`** — supervisor lokal (non-PM2 default): probe `/api/health` tiap `YUIHIME_WATCHDOG_INTERVAL` (default 10s), restart daemon saat hang/crash, anti crash-loop via `YUIHIME_WATCHDOG_RESTART_MAX` (default 4) dalam window `YUIHIME_WATCHDOG_RESTART_WINDOW` (600s). Subcommand: `start [dev|prod] [--pm2|--no-pm2]`, `restart`, `stop`, `status`, `log`.
-- **PM2-aware**: dengan `--pm2` / `YUIHIME_PM2=1`, daemon dikelola `tools/yui-pm2.sh` (app `yuihime`); watchdog hanya probe health → `pm2 restart yuihime`. Tanpa PM2: 1 proses daemon + watchdog + `yui-debug.sh`.
-- **`tools/yui-daemon.sh`** — twin terminal dari perintah bot `/daemon`: `start|stop|restart|status|logs [N]|rebuild`. `restart` memakai `tools/yui-watchdog.sh restart` (stop watchdog → stop daemon → start ulang).
-- **`scripts/boot.sh`** — boot hook (Termux:Boot/UserLAnd/cron @reboot), delay `YUIHIME_BOOT_DELAY` (default 10s), log ke `~/.yuihime/debug/boot.log`.
-- Artefak runtime: `~/.yuihime/debug/` — `current.meta` (baris 1 = daemon PID, baris 2 = mode, baris 3 = port), `watchdog.pid`, `watchdog.log` (dirotasi ke `.old` bila >1MB), `current.log` (yui-debug.sh).
-- Konfigurasi via env: `YUIHIME_WATCHDOG_INTERVAL/MAX_TIME/FAILURES/BOOT/RESTART_MAX/RESTART_WINDOW`, `YUIHIME_DAEMON_PORT` (default 3000), `YUIHIME_SYSTEM_ROOT` (default `$HOME/.yuihime`).
-- Saat memodifikasi logika graceful shutdown / signal handling (EADDRINUSE, SIGINT/SIGTERM), pastikan daemon tidak meninggalkan proses mengambang — watchdog hanya auto-restart, tidak membersihkan port yang tertahan.
-
-## Versioning
-- `Major.Minor` in `package.json` and `UPDATE_LOG.md`. Minor for daily bugfix; major for architecture refactor (reset minor to 0).
+## Setup & config
+- Data and config live in `~/.yuihime/` (`data/config.toml`, override `$YUIHIME_CONFIG`); defaults live in `shared/constants.ts`. Path aliases: `@/*`→`src/*`, `@shared/*`→`shared/*`, `@web/*`→`web/src/*`.
+- `better-sqlite3` is native: run `npm install` after a fresh checkout or ARM move.
+- Daemon lifecycle: `tools/yui-daemon.sh start|stop|restart|status|logs [N]`; a watchdog probes `/api/health`. When touching shutdown/signal code, handle `EADDRINUSE` and SIGINT/SIGTERM so no daemon keeps holding the port.
+- Before using tools or the REST API, check `tools/README.md` and `docs/API_QUICKREF.md`. Read/write Yui state with `tools/yui-data.sh` (schema in `tools/yui-data.md`) instead of editing the DB directly.
 
 <!-- CODEGRAPH_START -->
 ## CodeGraph

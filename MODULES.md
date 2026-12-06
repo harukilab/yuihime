@@ -216,3 +216,4 @@ Peta struktur direktori pasca-pemisahan Web UI ↔ Daemon (lihat UPDATE_LOG `[4.
 - `src/core/tts/PiperTTS.ts, src/core/server/routes/piperRouter.ts, src/core/server/apiRouter.ts — offline TTS`
 - `web/src/core/speech.ts, web/src/ui/modular-settings/settingsConstants.ts, web/src/ui/modular-settings/ProvidersTab.tsx — Piper web playback`
 - `tools/yui-pool.sh — section reset`
+- `Virtual Room (Sims beta): shared/include/world.ts, src/core/world/* (simulator, repository, service, scheduler, prompt cache), worldRouter, WorldRoomModule, world_action tool, web RoomView.`

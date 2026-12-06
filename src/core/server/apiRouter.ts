@@ -93,6 +93,7 @@ import { GlobalOutputDeduplicator } from '../kernel/GlobalOutputDeduplicator.js'
 };
 import { datasetSynthesizer } from "./datasetSynthesizer.js";
 import { registerStorageRoutes } from "./routes/storageRouter.js";
+import { registerWorldRoutes } from "./routes/worldRouter.js";
 import { registerTelegramRoutes } from "./routes/telegramRouter.js";
 import { recordFeedback } from "../feedback.js";
 import { listUserModels, getUserModel } from "../userModel.js";
@@ -741,6 +742,14 @@ export function registerAPIRoutes(app: express.Express, db: any) {
   // --- Yui Airi dataset neuromorphic training importer ---
   console.log("[SERVER_ROUTE_INIT] Registering storage routes...");
   registerStorageRoutes(app, db);
+  console.log("[SERVER_ROUTE_INIT] Registering world routes...");
+  registerWorldRoutes(app, db);
+  if (!(globalThis as any).__yuihimeWorldWsBridge) {
+    (globalThis as any).__yuihimeWorldWsBridge = true;
+    eventBus.on('world_update', (snapshot: any) => {
+      broadcastToWS({ type: 'world_update', data: snapshot });
+    });
+  }
   console.log("[SERVER_ROUTE_INIT] Registering sandbox routes...");
 
   // ── Closed-loop Feedback API (used by Web UI / external tool) ──

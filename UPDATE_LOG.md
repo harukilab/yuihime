@@ -1,6 +1,97 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.424] - 2026-12-06
+### Feature: Virtual home rooms, floor switcher, and minimal AGENTS.md
+- Add pantry & kitchen, upstairs bedroom, and balcony with room-local actions, doors and stairs.
+- Add floor 1/2 room switcher with view-only browsing and follow-Yui behavior.
+- Add 2D backdrops, procedural 3D scenes, world API/WS, persistence and simulator tests.
+- Condense AGENTS.md to 58 lines and add docs/ROOM_PORTING.md.
+
+
+## [4.423] - 2026-12-06
+### Docs: Minimal AGENTS.md rewrite
+- Condensed AGENTS.md from 118 to 58 lines, removing stale facts and duplicate dynamic-import/LLM-JSON rules.
+- Kept hard constraints: EN-only text, characterName placeholder, static imports, auto-registration, backup SOP, versioning and CodeGraph.
+- No runtime behavior changes.
+
+
+## [4.422] - 2026-12-06
+### Feature: Pantry, bedroom, balcony and floor switcher
+- Added pantry & kitchen, upstairs bedroom, and balcony with room-local hotspots and new actions (nap, dress_up, stargaze, water_plants).
+- Added stairs/door routing between lounge, pantry, bedroom and balcony.
+- Added floor 1/2 room switcher in the room view; viewing other rooms is view-only with a jump-back banner.
+- 2D backdrops and procedural 3D scenes for the three new rooms.
+- World simulator tests expanded and passing; lint and build clean.
+
+
+## [4.421] - 2026-12-06
+### Feature: Lounge room and multi-room action routing
+- Added the lounge as a third room (sofa, TV, bookshelf, window, door) with procedural 2D and 3D scenes.
+- Actions now resolve to the matching hotspot in the current room, so watch_tv, read, rest, play and gaze_window work in both the studio and the lounge.
+- Added goto_lounge and let goto_studio return from the bathroom and the lounge.
+- Saved deferred reference features (Claw3D, ClawBody, ruang) in docs/ROOM_PORTING.md.
+
+
+## [4.420] - 2026-12-05
+### Fix: Wake up button no longer covered in the 2D room
+- Moved the Wake up control out of the top-left chip row (where the centered clock overlapped it) to a floating bottom-center button while she sleeps.
+- The action bar also shows Wake up while the room is asleep and now wraps on narrow screens.
+
+
+## [4.419] - 2026-12-05
+### Fix: Night sleep lasts until morning unless woken
+- Sleeping during the night (19:00-07:00) now lasts on the real wall clock until 07:00 local instead of the short scaled duration; daytime naps keep the normal duration.
+- Added the wake action: world_action tool, POST /api/world/command, and a Wake up button in the 2D room while she sleeps. Early wake keeps energy proportional to time slept.
+- Web/Telegram chat now wakes her automatically (proactive pulses do not), matching the previous non-world sleep behavior.
+- World sim tester extended with morning wake, early wake and duplicate-wake checks.
+
+
+## [4.418] - 2026-12-05
+### Feature: Multi-room virtual home, live clock, weather, pink Yui in 3D
+- Prod now serves built dist/web instead of Vite dev middleware (bundled server.cjs / NODE_ENV=production auto-detect; YUIHIME_WEB_MODE overrides).
+- Added bathroom room with shower, toilet, bathtub and a door back to the studio; autonomous selection, pathfinding and world_action tool are room-aware.
+- Live local clock with day-phase chip and Open-Meteo weather (no API key, 15-min cache, silent offline) in both 2D and 3D rooms.
+- 3D room: Yui model recolored pink, bathroom scene, and day/night plus rain/fog lighting driven by the world clock and weather.
+- World sim tester extended with bathroom transition assertions (all checks pass).
+
+
+## [4.417] - 2026-12-05
+### Feature: Optional 3D virtual room mode (2D stays default)
+- Added a lazy-loaded three.js room view with a cozy tatami apartment, chibi avatar, orbit/zoom controls and hotspot picking.
+- Added a 2D/3D toggle in the room header persisted to localStorage; 3D is disabled automatically when WebGL is unavailable.
+- Vendored three.js r178 (MIT) and its minimal ambient types to avoid new npm dependencies; 2D backdrop and interactions are unchanged.
+
+
+## [4.416] - 2026-12-05
+### UI: Yui-style room backdrop and aligned hotspots
+- Added a warm Japanese apartment backdrop (wood, tatami, sakura, cat decor) generated for the virtual room.
+- Aligned bed, desk, fridge, window, kotatsu and bathroom hotspots to the artwork and kept emoji fallback when the image fails.
+- Converted the backdrop to a 305 KB WebP and scaled the scene to an exact 3:2 fit.
+
+
+## [4.415] - 2026-12-05
+### UI: Simplify virtual room view to a full-bleed scene
+- Room now uses one full-bleed top-down scene with icon-only furniture and thin status/wallet chips, inspired by Star-Office-UI and ai-town.
+- Needs, wallets and AC transfer moved into an optional details sheet; action menu appears as a compact floating bar.
+
+
+## [4.414] - 2026-12-05
+### Fix: Virtual Room discoverability: dock button and settings category
+- Moved the Room entry from a floating bottom-left button into the right dock so it no longer covers the chat input.
+- Added a Virtual Room category under Settings > Modules with the enableWorld toggle and all room config fields.
+- Added an inline Enable Virtual Room action to the room's off-state screen.
+
+
+## [4.413] - 2026-12-05
+### Feature: Virtual Room (Sims beta): autonomous life + Airi Coin economy
+- New shared world schema and pure simulator: 12x8 room, hotspots, BFS pathfinding, needs derived from LifeSim vitals, utility-based autonomous actions.
+- WorldService ticker (5s poll, configurable tick) persists world_state, mirrors vitals/mood into agent_state, charges daily rent, and emits world_update over WS.
+- Airi Coin wallets (user/yui) with ledger, mint/charge/transfer transactions; /api/world/state|command|transfer|ledger.
+- world_action LLM tool; LifeSimulation skips self-care/status/sleep while worldManaged; Virtual Room settings module (off by default).
+- Web Room overlay in StageTab with pixel Yui sprite, hotspot menus, needs HUD, wallet bar, and AC transfer form.
+
+
 ## [4.412] - 2026-12-04
 ### Feature: Staged proactive silence check-ins (3h/12h/1d/2d/3d)
 - MultiChannelQueue now escalates proactive impulses through configurable idle stages (default 3h, 12h, 1d, 2d, 3d), one self-chosen check-in per reached stage per idle session, tracked via MAX(timestamp) proactive events so skipped stages can still fire later.

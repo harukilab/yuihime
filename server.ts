@@ -210,6 +210,7 @@ import { AIService } from "./src/core/kernel/ai.js";
 import { CronModule } from "./src/core/kernel/cron.js";
 import { NeuralInterface } from "./src/core/kernel/NeuralInterface.js";
 import { MultiChannelQueue } from "./src/core/kernel/MultiChannelQueue.js";
+import { startWorldTicker } from "./src/core/world/worldScheduler.js";
 import { closeDatabase, isTelegramUpdatePendingOrProcessed } from "./src/core/database.js";
 import { flushUsageSummary } from "./src/core/kernel/ai/usageTracker.js";
 
@@ -399,6 +400,7 @@ async function bootstrap() {
   MultiChannelQueue.getInstance().setDatabase(db);
 
   await startServer();
+  startWorldTicker();
 
   initializeBot(db).catch(() => {});
   initializeMCP().catch(() => {});
@@ -1004,8 +1006,16 @@ async function serveWebUI(app: any, backendPort: number) {
   const injectWsPort = (html: string) =>
     html.replace("</head>", `<script>window.__YUIHIME_WS_PORT__=${backendPort};</script></head>`);
 
-  // Vite dev (source) mode: web/src exists → live-reload dev middleware.
-  if (webRoot && existsSync(path.join(webRoot, "src"))) {
+  // Runtime mode: a bundled daemon (dist/server.cjs) or NODE_ENV=production
+  // serves the built UI; only the `tsx server.ts` dev runner uses Vite.
+  const runningBundle = /server\.cjs$/i.test(process.argv[1] || "");
+  const forceDev = process.env.YUIHIME_WEB_MODE === "dev" || process.env.NODE_ENV === "development";
+  const preferStatic =
+    !forceDev &&
+    (runningBundle || process.env.NODE_ENV === "production" || process.env.YUIHIME_WEB_MODE === "dist");
+
+  // Vite dev (source) mode: web/src exists and we are not serving a bundle.
+  if (!preferStatic && webRoot && existsSync(path.join(webRoot, "src"))) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       root: webRoot,
@@ -1031,10 +1041,9 @@ async function serveWebUI(app: any, backendPort: number) {
     return;
   }
 
-  // Static (bundled) UI mode: serve built assets + SPA fallback. Supports
-  // portable dist/ bundles moved to any system root without source files.
+  // Static (bundled) UI mode: serve built assets + SPA fallback. Prefer the
+  // compiled bundle over the source web/ template so prod never ships dev HTML.
   const staticCandidates = [
-    webRoot,
     path.join(process.cwd(), "dist", "web"),
     path.join(process.cwd(), "web", "dist"),
     path.join(__dirname, "web"),

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { 
   Info, Sliders, MessageSquare, Eye, EyeOff, Mic, MicOff, 
-  Smile, Moon, Sun, Heart, Image as ImageIcon, Settings,
+  Smile, Moon, Sun, Heart, Image as ImageIcon, Settings, Home,
   ChevronsLeft, ChevronsRight
 } from 'lucide-react';
 import { AgentState } from '@shared/include/types';
@@ -18,6 +18,7 @@ interface RightDockActionsProps {
   setIsSleeping: (val: boolean) => void;
   onOpenBgDrawer: () => void;
   onOpenSettings: () => void;
+  onOpenRoom: () => void;
   
   // Newly added variables to fully expose all menus
   isPanelOpen: boolean;
@@ -40,6 +41,7 @@ export const RightDockActions: React.FC<RightDockActionsProps> = ({
   setIsSleeping,
   onOpenBgDrawer,
   onOpenSettings,
+  onOpenRoom,
   isPanelOpen,
   setIsPanelOpen,
   showChatFeed,
@@ -200,6 +202,17 @@ export const RightDockActions: React.FC<RightDockActionsProps> = ({
               className="w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 backdrop-blur-xl border shadow-lg cursor-pointer active:scale-95 bg-[#0a0a0f]/60 hover:bg-white/10 hover:text-white border-white/5 text-zinc-400"
             >
               <ImageIcon size={16} />
+            </button>
+
+            {/* Button 9: Virtual Room (Sims beta) */}
+            <button
+              type="button"
+              id="dock-room-btn"
+              onClick={onOpenRoom}
+              title="Virtual Room (beta)"
+              className="w-10 h-10 rounded-full flex items-center justify-center transition-all duration-200 backdrop-blur-xl border shadow-lg cursor-pointer active:scale-95 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30"
+            >
+              <Home size={16} />
             </button>
 
             {/* Button 10: Central Settings Dashboard (Gear icon) */}

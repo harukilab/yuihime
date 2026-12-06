@@ -464,6 +464,37 @@ export async function setupSchema(db: any) {
         updatedAt INTEGER DEFAULT (strftime('%s', 'now'))
       )
     `,
+    economy_wallets: `
+      CREATE TABLE IF NOT EXISTS economy_wallets (
+        wallet TEXT PRIMARY KEY,
+        balance INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER
+      );
+    `,
+    economy_ledger: `
+      CREATE TABLE IF NOT EXISTS economy_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts INTEGER,
+        from_wallet TEXT,
+        to_wallet TEXT,
+        amount INTEGER NOT NULL CHECK (amount > 0),
+        reason TEXT,
+        balance_after INTEGER,
+        meta TEXT
+      );
+    `,
+    world_state: `
+      CREATE TABLE IF NOT EXISTS world_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        version INTEGER NOT NULL DEFAULT 0,
+        sim_at INTEGER,
+        room TEXT,
+        yui TEXT,
+        activity TEXT,
+        path TEXT,
+        meta TEXT
+      );
+    `,
     native_messages: `
       CREATE TABLE IF NOT EXISTS native_messages (
         session_id TEXT NOT NULL,

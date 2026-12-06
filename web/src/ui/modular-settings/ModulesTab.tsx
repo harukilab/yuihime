@@ -4,7 +4,7 @@ import {
   ChevronLeft, ChevronRight, ChevronDown, ChevronUp,
   Sparkles, Zap, Terminal, Plus, Trash2,
   RefreshCw, Search, Layers, Volume2, Mic,
-  Database, Send, ClipboardList, Sliders as SlidersIcon
+  Database, Send, ClipboardList, Sliders as SlidersIcon, Home
 } from 'lucide-react';
 import { VoiceCalibration } from './voiceCalibration';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -134,6 +134,7 @@ export const ModulesTab: React.FC<ModulesTabProps> = ({
     { id: 'consciousness', title: 'Consciousness', desc: 'Active LLM provider, models, fallback chain & credentials', icon: Sparkles, color: 'text-amber-400', bg: 'bg-amber-500/10' },
     { id: 'telegram', title: 'Telegram Bridge', desc: 'Telegram bot token, webhook/polling & diagnostics', icon: Send, color: 'text-sky-400', bg: 'bg-sky-500/10' },
     { id: 'live_ingest', title: 'Live Ingest', desc: 'Universal livestream events & per-type response toggles', icon: Zap, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
+    { id: 'virtual_room', title: 'Virtual Room', desc: 'Top-down Sims-style room, autonomy & Airi Coin economy (beta)', icon: Home, color: 'text-amber-300', bg: 'bg-amber-500/10' },
     { id: 'speech', title: 'Speech (TTS)', desc: 'Voice synthesis engines & calibration', icon: Volume2, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
     { id: 'hearing', title: 'Hearing (STT)', desc: 'Voice activation & speech-to-text capture', icon: Mic, color: 'text-pink-400', bg: 'bg-pink-500/10' },
     { id: 'short_term_memory', title: 'Short-Term Memory', desc: 'Recency buffers & auto-summarization thresholds', icon: ClipboardList, color: 'text-emerald-400', bg: 'bg-emerald-500/10' },
@@ -688,6 +689,31 @@ export const ModulesTab: React.FC<ModulesTabProps> = ({
                 POST /api/stream/ingest — one shared contract for TikTok, YouTube, Twitch, Discord and custom adapters.
               </p>
               {renderFields(liveModule, mergedLiveConfig, (key: string, val: any) => updateSetting('live-ingest', key, val))}
+            </div>
+          </div>
+        );
+      }
+
+      case 'virtual_room': {
+        const roomModule = allRegModules.find(m => m.metadata.id === 'virtual-room');
+        if (!roomModule) {
+          return <p className="text-zinc-500 text-xs font-mono">Virtual Room module is not registered.</p>;
+        }
+        const roomFields: Record<string, any> = roomModule.metadata.configSchema?.fields || {};
+        const roomDefaults: Record<string, any> = {};
+        Object.entries(roomFields).forEach(([key, field]: [string, any]) => {
+          roomDefaults[key] = field.default;
+        });
+        const mergedRoomConfig = { ...roomDefaults, ...(settings['virtual-room'] || {}) };
+        return (
+          <div className="space-y-5">
+            <div className="bg-[#0e0e14]/55 border border-white/5 p-5 rounded-2xl space-y-3">
+              <h4 className="text-xs font-bold text-amber-300">Virtual Room (Sims beta)</h4>
+              <p className="text-[11px] text-zinc-500 font-mono">
+                Yui lives in a top-down room, acts on her own, earns Airi Coin (AC) and pays rent.
+                Open it from the stage right dock (Home icon).
+              </p>
+              {renderFields(roomModule, mergedRoomConfig, (key: string, val: any) => updateSetting('virtual-room', key, val))}
             </div>
           </div>
         );

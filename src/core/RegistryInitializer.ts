@@ -44,6 +44,8 @@ import { DelegateTool } from '../drivers/tools/delegate.js';
 import { UndoLastChangesTool } from '../drivers/tools/undo_last_changes.js';
 import { DiagnosticsTool } from '../drivers/tools/diagnostics.js';
 import { AskChoiceTool } from '../drivers/tools/ask_choice.js';
+import { WorldRoomModule } from '../modules/WorldRoomModule.js';
+import { WorldActionTool } from '../drivers/tools/world_action.js';
 import { McpGateway } from './kernel/mcpGateway.js';
 
 import { MemoryConsolidationModule } from '../modules/agi/MemoryConsolidationModule.js';
@@ -394,7 +396,9 @@ export function initializeCortexModules(): Promise<void> {
         DelegateTool,
         UndoLastChangesTool,
         DiagnosticsTool,
-        AskChoiceTool
+        AskChoiceTool,
+        WorldRoomModule,
+        WorldActionTool
       ];
 
       allStaticModules.forEach(m => SystemRegistry.register(m));

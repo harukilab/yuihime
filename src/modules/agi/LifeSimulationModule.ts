@@ -593,7 +593,8 @@ export const LifeSimulationModule: CortexModule = {
     const fishCravingRate = Number(config.fishCravingRatePerHour !== undefined ? config.fishCravingRatePerHour : 5);
     const enableInventory = config.enableInventory !== undefined ? !!config.enableInventory : true;
     const enableNeko = config.enableNekomataBiology !== undefined ? !!config.enableNekomataBiology : true;
-    const affectStatusAndSleep = config.affectStatusAndSleep !== undefined ? !!config.affectStatusAndSleep : true;
+    const worldManaged = !!state.systemHealth?.worldManaged;
+    const affectStatusAndSleep = (config.affectStatusAndSleep !== undefined ? !!config.affectStatusAndSleep : true) && !worldManaged;
 
     if (!state.systemHealth) {
       state.systemHealth = {};
@@ -835,7 +836,7 @@ export const LifeSimulationModule: CortexModule = {
     const inWindow = isInWindow(hour, effectiveBedtime % 24, effectiveWake);
     const userEngaged = !!input && input.trim().length > 0;
 
-    if (inWindow) {
+    if (inWindow && !worldManaged) {
       // Night turn: if someone talks to her she "wakes to answer" = staying up late.
       if (userEngaged) {
         if (v.sleepState === 'asleep') {
@@ -850,7 +851,7 @@ export const LifeSimulationModule: CortexModule = {
           v.asleepSince = now;
         }
       }
-    } else if (v.sleepState === 'asleep') {
+    } else if (v.sleepState === 'asleep' && !worldManaged) {
       // Window ended (or daytime nap). Only wake after a real sleep session,
       // otherwise "just sleep" at noon would wake her on the very next turn.
       const sleptMs = now - (v.asleepSince || now);
@@ -873,7 +874,7 @@ export const LifeSimulationModule: CortexModule = {
     }
 
     // Explicit "just sleep" request overrides the schedule (she sleeps now).
-    if (sleepTrigger && v.sleepState !== 'asleep') {
+    if (sleepTrigger && v.sleepState !== 'asleep' && !worldManaged) {
       v.sleepState = 'asleep';
       v.asleepSince = now;
       logs.push('[LIFE_SIM] Yui went to "sleep" at the user\'s invitation.');
@@ -922,7 +923,7 @@ export const LifeSimulationModule: CortexModule = {
     }
 
     // --- Autonomous self-care (she maintains her own vitals when thresholds are hit) ---
-    const selfCare = config.enableAutonomousSelfCare !== undefined ? !!config.enableAutonomousSelfCare : true;
+    const selfCare = (config.enableAutonomousSelfCare !== undefined ? !!config.enableAutonomousSelfCare : true) && !worldManaged;
     if (selfCare) {
       let cared = false;
       if (hunger >= selfCareHunger) {

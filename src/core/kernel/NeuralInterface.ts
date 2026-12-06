@@ -14,6 +14,7 @@ import { BackgroundToolDispatcher } from "./BackgroundToolDispatcher.js";
 import { rankMemoriesByForgetting, markMemoriesRecalled } from "../spacedRepetition.js";
 import { genId } from '@shared/core/idGen';
 import { getCharacterName, injectCharacterName } from "./characterName.js";
+import { WorldService } from "../world/worldService.js";
 
 
 export interface NeuralReplyResult {
@@ -61,6 +62,15 @@ export class NeuralInterface {
   }
 
   public static async processNeuralInputWithMeta(input: string, senderName: string, contextId: string, chatType: string, isProactive: boolean = false, taskId?: string, signal?: AbortSignal, attachments?: any[], onChunk?: (chunk: string) => void, options?: { provider?: string; model?: string }): Promise<NeuralReplyResult> {
+    // A real user message wakes her from a night sleep; proactive pulses leave her resting.
+    if (!isProactive && input.trim()) {
+      try {
+        await WorldService.getInstance().command('wake');
+      } catch {
+        // The virtual room may be disabled; waking is best-effort.
+      }
+    }
+
     const kernel = Kernel.getInstance();
     
     // Unify brain by running Cortex natively
