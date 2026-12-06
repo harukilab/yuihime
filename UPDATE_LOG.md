@@ -1,6 +1,12 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.427] - 2026-12-06
+### Fix: 3D room Yui uses the original artwork billboard
+- Replace the primitive 3D chibi with a bottom-anchored billboard of the original Yui room sprite.
+- Keep the procedural shadow and camera-facing orientation in the 3D room.
+
+
 ## [4.426] - 2026-12-06
 ### Feature: Original Yui room sprite and Live2D avatar
 - Add the original Yui Live2D model under /models/yui and a selectable Yui (Original) preset; fresh sessions default to it.

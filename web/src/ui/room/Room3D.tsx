@@ -1008,69 +1008,56 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       addBox(scene, mat('#c9dbe2', { roughness: 0.95 }), 1.6, 0.03, 0.9, 0.6, 0.016, 2.4, false);
     }
 
-    // Yui avatar
+    // Yui avatar: original artwork billboard, bottom-anchored on the tile.
     const yui = new THREE.Group();
     scene.add(yui);
-    addCylinder(yui, M.dress, 0.36, 0.44, 0.56, 0, 0.45, 0, 24);
-    addCylinder(yui, M.cream, 0.3, 0.36, 0.1, 0, 0.74, 0, 24);
-    addCylinder(yui, M.skin, 0.055, 0.06, 0.2, -0.11, 0.14, 0, 10);
-    addCylinder(yui, M.skin, 0.055, 0.06, 0.2, 0.11, 0.14, 0, 10);
-    const head = addSphere(yui, M.skin, 0.29, 0, 1.02, 0.02, 24);
-    head.scale.set(1, 0.98, 0.96);
-    const hairBack = addSphere(yui, M.hair, 0.31, 0, 1.04, -0.05, 24);
-    hairBack.scale.set(1.02, 1, 0.98);
-    const bangs = addSphere(yui, M.hair, 0.27, 0, 1.16, 0.12, 20);
-    bangs.scale.set(1.05, 0.55, 0.7);
-    addSphere(yui, M.skin, 0.27, 0, 1.0, 0.05, 22);
-    // ears
-    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 10), M.hair);
-    earL.position.set(-0.17, 1.33, -0.01);
-    earL.rotation.z = 0.22;
-    earL.castShadow = true;
-    yui.add(earL);
-    const earR = earL.clone();
-    earR.position.x = 0.17;
-    earR.rotation.z = -0.22;
-    yui.add(earR);
-    const earInnerL = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 8), M.rose);
-    earInnerL.position.set(-0.17, 1.32, 0.03);
-    earInnerL.rotation.z = 0.22;
-    yui.add(earInnerL);
-    const earInnerR = earInnerL.clone();
-    earInnerR.position.x = 0.17;
-    earInnerR.rotation.z = -0.22;
-    yui.add(earInnerR);
-    // face
-    addSphere(yui, M.black, 0.032, -0.1, 1.05, 0.28, 10);
-    addSphere(yui, M.black, 0.032, 0.1, 1.05, 0.28, 10);
-    const blushMat = new THREE.MeshBasicMaterial({ color: '#f4a2ac' });
-    [[-0.17, 0.98], [0.17, 0.98]].forEach(([x, y]) => {
-      const blush = new THREE.Mesh(new THREE.CircleGeometry(0.045, 12), blushMat);
-      blush.position.set(x, y, 0.27);
-      yui.add(blush);
-    });
-    // arms
-    const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.2, 6, 12), M.skin);
-    armL.position.set(-0.34, 0.72, 0);
-    armL.rotation.z = 0.35;
-    armL.castShadow = true;
-    yui.add(armL);
-    const armR = armL.clone();
-    armR.position.x = 0.34;
-    armR.rotation.z = -0.35;
-    yui.add(armR);
-    // collar + bell
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.022, 8, 24), M.roseDeep);
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = 0.78;
-    yui.add(collar);
-    addSphere(yui, M.gold, 0.05, 0, 0.73, 0.16, 12);
-    // tail
-    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.06, 8, 24, Math.PI * 1.35), M.hair);
-    tail.position.set(0.24, 0.5, -0.2);
-    tail.rotation.set(Math.PI / 2, 0.4, 0.6);
-    tail.castShadow = true;
-    yui.add(tail);
+    const yuiHeight = 1.55;
+    const yuiWidth = yuiHeight * (686 / 1435);
+    const yuiCanvas = document.createElement('canvas');
+    yuiCanvas.width = 1;
+    yuiCanvas.height = 1;
+    const yuiTexture = new THREE.CanvasTexture(yuiCanvas);
+    yuiTexture.colorSpace = THREE.SRGBColorSpace;
+    yuiTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const yuiImage = new Image();
+    yuiImage.onload = () => {
+      yuiCanvas.width = yuiImage.naturalWidth;
+      yuiCanvas.height = yuiImage.naturalHeight;
+      const ctx = yuiCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, yuiCanvas.width, yuiCanvas.height);
+      ctx.drawImage(yuiImage, 0, 0);
+      yuiTexture.needsUpdate = true;
+    };
+    yuiImage.src = '/sprites/yui_room_original.webp';
+    const yuiBillboard = new THREE.Mesh(
+      new THREE.PlaneGeometry(yuiWidth, yuiHeight),
+      new THREE.MeshBasicMaterial({
+        map: yuiTexture,
+        transparent: true,
+        alphaTest: 0.5,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      })
+    );
+    const yuiUp = new THREE.Vector3();
+    const yuiHalfUp = new THREE.Vector3();
+    const placeYuiBillboard = () => {
+      yuiUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
+      yuiHalfUp.copy(yuiUp).multiplyScalar(yuiHeight / 2);
+      yuiBillboard.position.set(-yuiHalfUp.x, yuiHalfUp.y + 0.02, -yuiHalfUp.z);
+      yuiBillboard.quaternion.copy(camera.quaternion);
+    };
+    placeYuiBillboard();
+    yui.add(yuiBillboard);
+    const yuiShadow = new THREE.Mesh(
+      new THREE.CircleGeometry(0.3, 24),
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })
+    );
+    yuiShadow.rotation.x = -Math.PI / 2;
+    yuiShadow.position.y = 0.012;
+    yuiShadow.scale.set(1, 0.55, 1);
+    yui.add(yuiShadow);
 
     const spawn = yuiHere ? { x: snapshot.yui.x, y: snapshot.yui.y } : IDLE_TILES[room];
     const startX = spawn.x + 0.5 - ROOM_COLS / 2;
@@ -1211,13 +1198,10 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
           const step = Math.min(1, (dt * 3.6) / distance);
           curX += dx * step;
           curZ += dz * step;
-          const targetAngle = Math.atan2(dx, dz);
-          let delta = targetAngle - yui.rotation.y;
-          delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-          yui.rotation.y += delta * Math.min(1, dt * 9);
         }
         const bob = snap.yui.activity === 'idle' ? Math.sin(t * 2.2) * 0.02 : Math.sin(t * 7) * 0.012;
         yui.position.set(curX, bob, curZ);
+        placeYuiBillboard();
       }
 
       const sel = selectedRef.current;
