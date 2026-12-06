@@ -836,7 +836,7 @@ export class StorageService {
 
   static async getAvatarConfig(): Promise<AvatarConfig> {
     const defaultConfig: AvatarConfig = { 
-      modelUrl: '/models/hiyori/hiyori_free_t08.model3.json',
+      modelUrl: '/models/yui/MAOMAO.model3.json',
       scale: 1,
       xOffset: 0,
       yOffset: 0

@@ -127,7 +127,7 @@ export const RUNTIME_DEFAULTS = {
     addons_path: './addons',
   },
   avatar: {
-    modelUrl: 'hiyori',
+    modelUrl: 'yui',
     scale: 1,
     xOffset: 0,
     yOffset: 0,
@@ -166,4 +166,4 @@ export const AUTO_CLEANUP_LIMITS = {
   cleanup_interval_ms: 6 * 60 * 60 * 1000,
 };
 
-export const APP_VERSION = '4.424';
+export const APP_VERSION = '4.426';

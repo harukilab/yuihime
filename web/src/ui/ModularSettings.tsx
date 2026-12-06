@@ -417,6 +417,14 @@ export const ModularSettings: React.FC<ModularSettingsProps> = ({
   const [allModelsList, setAllModelsList] = useState<any[]>(() => {
     const basePresets = [
       {
+        id: 'yui',
+        name: 'Yui (Original)',
+        type: 'Live2D',
+        url: '/models/yui/MAOMAO.model3.json',
+        imageUrl: '/sprites/yui_avatar_preview.webp',
+        desc: 'Original Yui Live2D model with cat ears, tail, and stage outfit.'
+      },
+      {
         id: 'hiyori',
         name: 'Hiyori (Pro)',
         type: 'Live2D',

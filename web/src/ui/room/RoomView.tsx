@@ -53,6 +53,16 @@ const NEED_BARS: Array<{ key: 'energy' | 'hunger' | 'thirst' | 'hygiene' | 'blad
 
 const FLOORS: FloorId[] = [1, 2];
 
+/** Painted 2D room backgrounds. CSS backdrops remain the fallback if one fails. */
+const ROOM_BACKGROUNDS: Record<RoomId, string> = {
+  studio: '/sprites/yui_room_bg.webp',
+  bathroom: '/sprites/yui_room_bg_bathroom.webp',
+  lounge: '/sprites/yui_room_bg_lounge.webp',
+  pantry: '/sprites/yui_room_bg_pantry.webp',
+  bedroom: '/sprites/yui_room_bg_bedroom.webp',
+  balcony: '/sprites/yui_room_bg_balcony.webp'
+};
+
 /** 2D backdrop for the rooms that have no sprite background. */
 function backdropStyle(room: RoomId): React.CSSProperties {
   switch (room) {
@@ -112,7 +122,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
   const [enabling, setEnabling] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [spriteOk, setSpriteOk] = useState(true);
-  const [roomBgOk, setRoomBgOk] = useState(true);
+  const [bgFailed, setBgFailed] = useState<Partial<Record<RoomId, boolean>>>({});
   const [viewRoom, setViewRoomState] = useState<RoomId>('studio');
   const [viewFloor, setViewFloor] = useState<FloorId>(1);
   const [sceneBox, setSceneBox] = useState({ w: 0, h: 0 });
@@ -289,6 +299,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
 
   const needs = snap?.needs;
   const roomFurniture = useMemo(() => furnitureForRoom(viewRoom), [viewRoom]);
+  const roomBgOk = !bgFailed[viewRoom];
   const activityLabel = snap
     ? snap.yui.activity === 'idle'
       ? 'Idle'
@@ -440,13 +451,14 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
                 </Suspense>
               ) : (
                 <>
-                  {viewRoom === 'studio' && roomBgOk ? (
+                  {roomBgOk ? (
                     <img
-                      src="/sprites/yui_room_bg.webp"
+                      key={viewRoom}
+                      src={ROOM_BACKGROUNDS[viewRoom]}
                       alt=""
                       aria-hidden
                       className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
-                      onError={() => setRoomBgOk(false)}
+                      onError={() => setBgFailed((prev) => ({ ...prev, [viewRoom]: true }))}
                     />
                   ) : (
                     <div className="absolute inset-0" style={backdropStyle(viewRoom)} />
@@ -522,7 +534,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
                         }}
                         title={isHere ? item.label : `${item.label} · she is in the ${ROOMS[yuiRoom].label}`}
                       >
-                        {(viewRoom !== 'studio' || !roomBgOk) && (
+                        {!roomBgOk && (
                           <span className="text-2xl md:text-4xl leading-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]">{item.icon}</span>
                         )}
                         <span
@@ -550,7 +562,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
                     >
                       {spriteOk ? (
                         <img
-                          src="/sprites/yui_room.png"
+                          src="/sprites/yui_room_original.webp"
                           alt="Character"
                           className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
                           onError={() => setSpriteOk(false)}

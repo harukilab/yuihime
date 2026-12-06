@@ -198,7 +198,7 @@ export function useAppState() {
     return agentLogs.length > 0 ? agentLogs[agentLogs.length - 1].content : null;
   });
   const [avatarConfig, setAvatarConfigState] = useState<AvatarConfig>({
-    modelUrl: '/models/hiyori/hiyori_free_t08.model3.json',
+    modelUrl: '/models/yui/MAOMAO.model3.json',
     scale: 1,
     xOffset: 0,
     yOffset: 0

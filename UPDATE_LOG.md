@@ -1,6 +1,19 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.426] - 2026-12-06
+### Feature: Original Yui room sprite and Live2D avatar
+- Add the original Yui Live2D model under /models/yui and a selectable Yui (Original) preset; fresh sessions default to it.
+- Replace the room chibi with a transparent full-body Yui sprite cut from the original character art, keeping the CSS fallback.
+- Document the cleaned Live2D PSD layer map; hidden alternate outfits and eye states stay hidden.
+
+
+## [4.425] - 2026-12-06
+### Feature: Painted 2D backgrounds for every room
+- Added WebP room art for bathroom, lounge, pantry, bedroom and balcony; RoomView now loads the matching background per room.
+- CSS backdrops remain the fallback when an image fails, and furniture icons only render in that fallback mode.
+
+
 ## [4.424] - 2026-12-06
 ### Feature: Virtual home rooms, floor switcher, and minimal AGENTS.md
 - Add pantry & kitchen, upstairs bedroom, and balcony with room-local actions, doors and stairs.
