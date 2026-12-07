@@ -1,6 +1,13 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.442] - 2026-12-07
+### Feature: Provider pool UI management, typecheck fixes, and clean test exit
+- Add Overview/Pool Details view in ProvidersTab with enable/disable toggle and /api/ai/verify health check.
+- Expand AppSettings provider types and remove duplicate PendingToolStatus/PendingToolSet declarations in BackgroundToolTypes.ts.
+- Unref BackgroundToolDispatcher cleanup timer so CLI/test scripts exit cleanly without waiting 10 minutes.
+
+
 ## [4.441] - 2026-12-07
 ### Refactor: Room parity improvements, job registry helpers, and test scripts
 - Derive ROOM_FLOORS from ROOMS in shared/include/world.ts for compile-time 2D/3D room parity.

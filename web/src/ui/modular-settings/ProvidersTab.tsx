@@ -52,6 +52,70 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
   const [fetchingRowKey, setFetchingRowKey] = React.useState<Record<string, boolean>>({});
   const [showBanner, setShowBanner] = React.useState(true);
 
+  // --- Provider Pool Management ---
+  const [poolView, setPoolView] = React.useState<'overview' | 'detail'>('overview');
+  const [poolHealthStatus, setPoolHealthStatus] = React.useState<Record<string, { status: 'healthy' | 'failed' | 'cooling'; nextRetry?: number }>>({});
+
+  const getProviderConfig = (providerId: string) => {
+    if (!settings) return null;
+    if (providerId.startsWith('custom:')) {
+      const instName = providerId.slice('custom:'.length);
+      return (settings.custom?.[instName] || settings.providers?.[instName] || {});
+    }
+    return settings[providerId] || settings.providers?.[providerId] || {};
+  };
+
+  const setProviderConfig = (providerId: string, config: any) => {
+    if (!settings) return;
+    if (providerId.startsWith('custom:')) {
+      const instName = providerId.slice('custom:'.length);
+      setSettings((prev: any) => ({
+        ...prev,
+        custom: { ...(prev.custom || {}), [instName]: { ...(prev.custom?.[instName] || {}), ...config } }
+      }));
+    } else {
+      setSettings((prev: any) => ({
+        ...prev,
+        [providerId]: { ...(prev[providerId] || {}), ...config },
+        providers: { ...(prev.providers || {}), [providerId]: { ...(prev.providers?.[providerId] || {}), ...config } }
+      }));
+    }
+  };
+
+  const toggleProviderEnabled = async (providerId: string) => {
+    const cfg = getProviderConfig(providerId);
+    const nextEnabled = cfg?.enabled === false;
+    setProviderConfig(providerId, { ...cfg, enabled: nextEnabled });
+    // Clear failure state when re-enabling
+    setPoolHealthStatus((prev) => {
+      const next = { ...prev };
+      if (nextEnabled) delete next[providerId];
+      return next;
+    });
+  };
+
+  const testProviderConnection = async (providerId: string) => {
+    setPoolHealthStatus((prev) => ({ ...prev, [providerId]: { status: 'cooling', nextRetry: Date.now() + 2000 } }));
+    try {
+      const cfg = getProviderConfig(providerId);
+      const res = await fetch('/api/ai/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: providerId, config: cfg })
+      });
+      const data = await res.json();
+      if (res.ok && data.valid) {
+        setPoolHealthStatus((prev) => ({ ...prev, [providerId]: { status: 'healthy' } }));
+      } else {
+        setPoolHealthStatus((prev) => ({ ...prev, [providerId]: { status: 'failed', nextRetry: Date.now() + 60000 } }));
+      }
+    } catch {
+      setPoolHealthStatus((prev) => ({ ...prev, [providerId]: { status: 'failed', nextRetry: Date.now() + 60000 } }));
+    }
+  };
+
+  const REGISTERED_PROVIDERS = REGISTERED_PROVIDERS_STATIC_DATA;
+
   // States to support testing TTS settings within its module setup
   const [testSpeechText, setTestSpeechText] = React.useState('Hello! Nice to meet you. I hope you are having a wonderful day~');
   const [isTestingTts, setIsTestingTts] = React.useState(false);
@@ -368,6 +432,78 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
             description="Controls creativity temperature across all primary provider modules"
             themeColor="cyan"
           />
+
+          {/* Provider Pool Management View Toggle */}
+          <div className="flex items-center justify-between py-4">
+            <button
+              type="button"
+              onClick={() => setPoolView('overview')}
+              className={`px-3 py-2 rounded-lg text-sm font-medium border border-white/5 ${poolView === 'overview' ? 'bg-amber-500/20 text-amber-400 border-amber-500/40' : 'bg-white/5 text-zinc-400 hover:bg-white/10'}`}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              onClick={() => setPoolView('detail')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium border border-white/5 ${poolView === 'detail' ? 'bg-amber-500/20 text-amber-400 border-amber-500/40' : 'bg-white/5 text-zinc-400 hover:bg-white/10'}`}
+            >
+              Pool Details
+            </button>
+          </div>
+
+          {/* Pool Detail View */}
+          {poolView === 'detail' && (
+            <div className="bg-[#0e0e14]/30 border border-white/5 p-4 rounded-xl font-sans">
+              <h6 className="text-[10px] uppercase tracking-widest font-mono text-zinc-400 mb-3">Provider Pool Status</h6>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {REGISTERED_PROVIDERS.filter(c => c.tab === 'chat').map(card => {
+                  const cfg = getProviderConfig(card.id);
+                  const status = poolHealthStatus[card.id];
+                  const enabled = cfg?.enabled !== false;
+                  const configured = !!(cfg?.apiKey || cfg?.api_key || cfg?.apiKeys);
+                  return (
+                    <div key={card.id} className="p-3 rounded-lg border border-white/5 bg-white/[0.02] flex flex-col gap-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-white truncate">{card.name}</span>
+                        <span className={`text-[9px] px-1.5 py-0.5 rounded-full ${
+                          status?.status === 'healthy' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' :
+                          status?.status === 'cooling' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' :
+                          status?.status === 'failed' ? 'bg-red-500/10 text-red-400 border border-red-500/20' :
+                          !enabled ? 'bg-zinc-800 text-zinc-500 border border-zinc-700' :
+                          configured ? 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20' :
+                          'bg-zinc-800 text-zinc-500 border border-zinc-700'
+                        }`}>
+                          {status?.status === 'healthy' ? 'OK' : status?.status === 'cooling' ? 'TESTING' : status?.status === 'failed' ? 'FAILED' : !enabled ? 'OFF' : configured ? 'READY' : 'UNSET'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 text-[9px] text-zinc-400 mb-1">
+                        <span className={`font-mono ${enabled ? 'text-emerald-400' : 'text-zinc-500'}`}>
+                          {enabled ? '● ON' : '○ OFF'}
+                        </span>
+                        {configured && <span className="text-emerald-400">● key</span>}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => toggleProviderEnabled(card.id)}
+                        className="text-[9px] px-2 py-1 rounded border border-white/5 text-zinc-400 hover:bg-white/5 hover:text-white transition-colors"
+                      >
+                        {enabled ? 'Disable' : 'Enable'}
+                      </button>
+                      {configured && (
+                        <button
+                          type="button"
+                          onClick={() => testProviderConnection(card.id)}
+                          className="text-[9px] px-2 py-1 rounded border border-white/5 text-zinc-400 hover:bg-white/5 hover:text-white transition-colors"
+                        >
+                          Test
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* SPECIFIC CONFIG PAGE OR DYNAMIC TELEMETRY CALIBRATION */

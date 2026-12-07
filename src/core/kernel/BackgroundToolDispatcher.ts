@@ -446,6 +446,7 @@ class BackgroundToolDispatcher {
     this.cleanupTimer = setTimeout(() => {
       this._cleanup();
     }, CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
   }
 }
 

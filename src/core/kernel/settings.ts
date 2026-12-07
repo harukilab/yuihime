@@ -57,8 +57,25 @@ function applyLogLevelFilter(levelRaw: string | undefined): void {
 interface AppSettings {
   gemini?: {
     apiKey?: string;
+    api_key?: string;
+    apiKeys?: string | string[];
     model?: string;
+    fallbackModels?: string[];
+    availableModels?: string[];
+    models?: string[];
+    [key: string]: any;
   };
+  providers?: Record<string, {
+    apiKey?: string;
+    api_key?: string;
+    apiKeys?: string | string[];
+    model?: string;
+    baseUrl?: string;
+    endpoint?: string;
+    temperature?: number;
+    enabled?: boolean;
+    [key: string]: any;
+  }>;
   [key: string]: any;
 }
 

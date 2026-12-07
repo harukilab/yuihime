@@ -29,24 +29,3 @@ export interface PendingToolSet {
   createdAt: number;
   completedAt?: number;
 }
-
-/**
- * Type definitions for background tool operations.
- * 
- * @description
- * - All tool calls must have a valid `toolCallId` and `toolName`
- * - `args` must be a record of string keys to any values
- * - Results must include toolCallId and toolName for traceability
- * - `canceled` flag indicates intentional cancellation (not error)
- */
-export type PendingToolStatus = 'pending' | 'completed' | 'failed';
-
-export interface PendingToolSet {
-  contextId: string;
-  toolCalls: BackgroundToolCall[];
-  promise: Promise<BackgroundToolResult[]>;
-  results?: BackgroundToolResult[];
-  status: PendingToolStatus;
-  createdAt: number;
-  completedAt?: number;
-}
