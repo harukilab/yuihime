@@ -10,6 +10,13 @@
 export type ApprovalKind = 'plan' | 'permission';
 export type ApprovalStatus = 'pending' | 'approved' | 'denied';
 
+export interface ApprovalPlanStep {
+  id: string;
+  tool: string;
+  summary: string;
+  risk: 'read' | 'modify' | 'unknown';
+}
+
 export interface ApprovalRequest {
   kind: ApprovalKind;
   status: ApprovalStatus;
@@ -17,6 +24,10 @@ export interface ApprovalRequest {
   toolNames: string[];
   createdAt: number;
   expiresAt: number;
+  planId?: string;
+  steps?: ApprovalPlanStep[];
+  reviewedAt?: number;
+  decisionNote?: string;
 }
 
 const APPROVAL_TTL_MS = 30 * 60 * 1000;
@@ -47,14 +58,16 @@ export class ApprovalGate {
     }
   }
 
-  requestPlan(contextId: string, summary: string, toolNames: string[]) {
+  requestPlan(contextId: string, summary: string, toolNames: string[], steps: ApprovalPlanStep[] = []) {
     this.requests.set(contextId, {
       kind: 'plan',
       status: 'pending',
       summary,
       toolNames,
       createdAt: Date.now(),
-      expiresAt: Date.now() + APPROVAL_TTL_MS
+      expiresAt: Date.now() + APPROVAL_TTL_MS,
+      planId: `plan_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+      steps
     });
   }
 
@@ -86,10 +99,12 @@ export class ApprovalGate {
     return this.deniedTools.get(contextId)?.has(toolName) || false;
   }
 
-  approve(contextId: string): ApprovalRequest | null {
+  approve(contextId: string, note?: string): ApprovalRequest | null {
     const req = this.get(contextId);
     if (!req || req.status !== 'pending') return null;
     req.status = 'approved';
+    req.reviewedAt = Date.now();
+    if (note) req.decisionNote = String(note).slice(0, 300);
     if (req.kind === 'plan') {
       this.approvedPlans.add(contextId);
     } else {
@@ -100,10 +115,12 @@ export class ApprovalGate {
     return req;
   }
 
-  deny(contextId: string): ApprovalRequest | null {
+  deny(contextId: string, note?: string): ApprovalRequest | null {
     const req = this.get(contextId);
     if (!req || req.status !== 'pending') return null;
     req.status = 'denied';
+    req.reviewedAt = Date.now();
+    if (note) req.decisionNote = String(note).slice(0, 300);
     if (req.kind === 'plan') {
       this.approvedPlans.delete(contextId);
     } else {

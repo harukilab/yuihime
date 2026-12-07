@@ -138,3 +138,90 @@ export function truncateContent(value: unknown, maxChars: number = 2000): string
 export function validateToolName(name: string): boolean {
   return /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(name);
 }
+
+export const REPEAT_TOOL_DEFAULT_THRESHOLDS = [3, 5, 8] as const;
+
+export interface RepeatToolState {
+  counts: Map<string, number>;
+}
+
+export function createRepeatToolState(): RepeatToolState {
+  return { counts: new Map<string, number>() };
+}
+
+function sortJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortJsonValue);
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      sorted[key] = sortJsonValue(record[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
+
+export function canonicalizeToolArgs(value: unknown): string {
+  try {
+    return JSON.stringify(sortJsonValue(value ?? {}));
+  } catch {
+    try {
+      return JSON.stringify(value ?? {});
+    } catch {
+      return String(value ?? '');
+    }
+  }
+}
+
+export function buildRepeatToolKey(name: string, args: unknown): string {
+  return JSON.stringify([String(name || ''), canonicalizeToolArgs(args)]);
+}
+
+export function normalizeRepeatToolThresholds(value: unknown): number[] {
+  let raw: unknown[] = [...REPEAT_TOOL_DEFAULT_THRESHOLDS];
+  if (Array.isArray(value)) raw = value;
+  else if (typeof value === 'string') {
+    const parts = value.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean);
+    if (parts.length > 0) raw = parts;
+  } else if (typeof value === 'number') {
+    raw = [value];
+  }
+  const cleaned = raw
+    .map((n) => Number(n))
+    .filter((n) => Number.isInteger(n) && n >= 2);
+  const uniq = Array.from(new Set(cleaned)).sort((a, b) => a - b);
+  return uniq.length > 0 ? uniq : [...REPEAT_TOOL_DEFAULT_THRESHOLDS];
+}
+
+export function noteRepeatToolCall(
+  state: RepeatToolState,
+  name: string,
+  args: unknown,
+  thresholds: number[] = [...REPEAT_TOOL_DEFAULT_THRESHOLDS]
+): { count: number; thresholdHit: number | null; key: string } {
+  const key = buildRepeatToolKey(name, args);
+  const count = (state.counts.get(key) || 0) + 1;
+  state.counts.set(key, count);
+  const thresholdSet = new Set(normalizeRepeatToolThresholds(thresholds));
+  return { count, thresholdHit: thresholdSet.has(count) ? count : null, key };
+}
+
+export function buildRepeatToolReminder(name: string, count: number, args: unknown, firstThreshold: number): string {
+  const canonical = canonicalizeToolArgs(args);
+  const preview = truncateContent(canonical, 500);
+  if (count === firstThreshold) {
+    return `[SYSTEM NOTICE - REPEATED TOOL CALL]
+You are repeating the exact same tool call with identical arguments.
+- tool: ${name}
+- consecutive_calls: ${count}
+- arguments: ${preview}
+Carefully analyze the previous result before calling again. If the task is not complete, try a different approach or different arguments instead of repeating the same call.`;
+  }
+  return `[SYSTEM WARNING - REPEATED TOOL CALL LOOP]
+Repeated identical tool call detected:
+- tool: ${name}
+- consecutive_calls: ${count}
+- arguments: ${preview}
+This repeated call is not making progress. Do not call this tool with these exact arguments again. Inspect the latest result and choose a different action, different arguments, or finish the task if you already have enough evidence.`;
+}

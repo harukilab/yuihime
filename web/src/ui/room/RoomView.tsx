@@ -266,6 +266,26 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
     setViewRoom(target);
   };
 
+  // Page Up/Down switch floors, matching the floor shortcuts in the 3D view.
+  useEffect(() => {
+    if (!snap?.enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+      if (event.key === 'PageUp') {
+        event.preventDefault();
+        selectFloor(2);
+      } else if (event.key === 'PageDown') {
+        event.preventDefault();
+        selectFloor(1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap?.enabled, yuiRoom, viewFloor]);
+
   const transfer = (from: 'user' | 'yui', to: 'user' | 'yui') => {
     const value = Number(amount);
     if (!Number.isInteger(value) || value <= 0) {
@@ -378,11 +398,12 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
                 key={floor}
                 type="button"
                 onClick={() => selectFloor(floor)}
+                title={`Floor ${floor} · ${ROOM_FLOORS[floor].length} rooms (Page ${floor === 2 ? 'Up' : 'Down'})`}
                 className={`px-2.5 py-1 transition-colors ${
                   viewFloor === floor ? 'bg-amber-500/20 text-amber-200' : 'text-zinc-400 hover:bg-white/5'
                 }`}
               >
-                {floor}F
+                {floor}F · {ROOM_FLOORS[floor].length}
               </button>
             ))}
           </div>
@@ -549,29 +570,88 @@ export const RoomView: React.FC<RoomViewProps> = ({ onClose }) => {
                   })}
 
                   {/* Yui sprite */}
-                  {isHere && (
-                    <div
-                      className="absolute transition-all duration-300 pointer-events-none z-10"
-                      style={{
-                        left: `${((pos.x + 0.5) / ROOM_COLS) * 100}%`,
-                        top: `${((pos.y + 0.95) / ROOM_ROWS) * 100}%`,
-                        width: `${(1.4 / ROOM_COLS) * 100}%`,
-                        height: `${(1.9 / ROOM_ROWS) * 100}%`,
-                        transform: 'translate(-50%, -100%)'
-                      }}
-                    >
-                      {spriteOk ? (
-                        <img
-                          src="/sprites/yui_room_original.webp"
-                          alt="Character"
-                          className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
-                          onError={() => setSpriteOk(false)}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-end justify-center text-2xl md:text-4xl">🧍‍♀️</div>
-                      )}
-                    </div>
-                  )}
+                  {isHere && (() => {
+                    const sleepingBedId = snap.yui.activity === 'sleep' && (snap.yui.hotspot === 'bed' || snap.yui.hotspot === 'bedroom_bed')
+                      ? (snap.yui.hotspot as 'bed' | 'bedroom_bed')
+                      : null;
+                    if (sleepingBedId) {
+                      const bed = HOTSPOTS[sleepingBedId];
+                      const blanket = sleepingBedId === 'bed'
+                        ? 'linear-gradient(180deg, rgba(244,170,196,0.94) 0%, rgba(210,120,155,0.94) 100%)'
+                        : 'linear-gradient(180deg, rgba(196,164,188,0.94) 0%, rgba(150,112,145,0.94) 100%)';
+                      return (
+                        <div
+                          className="absolute pointer-events-none z-10"
+                          style={{
+                            left: `${(bed.anchor.x / ROOM_COLS) * 100}%`,
+                            top: `${(bed.anchor.y / ROOM_ROWS) * 100}%`,
+                            width: `${(bed.footprint.w / ROOM_COLS) * 100}%`,
+                            height: `${(bed.footprint.h / ROOM_ROWS) * 100}%`
+                          }}
+                        >
+                          {/* pillow */}
+                          <div
+                            className="absolute rounded-xl border border-white/20"
+                            style={{ left: '22%', width: '56%', top: '14%', height: '24%', background: 'rgba(255,250,245,0.96)' }}
+                          />
+                          {/* sleeping head peeking out */}
+                          {spriteOk ? (
+                            <div className="absolute overflow-hidden" style={{ left: '30%', width: '40%', top: '0%', height: '42%' }}>
+                              <img
+                                src="/sprites/yui_room_original.webp"
+                                alt="Character sleeping"
+                                className="w-full"
+                                style={{ objectFit: 'cover', objectPosition: 'center 6%', filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.35))' }}
+                                onError={() => setSpriteOk(false)}
+                              />
+                            </div>
+                          ) : (
+                            <div className="absolute" style={{ left: '40%', top: '6%', fontSize: '18px' }}>😴</div>
+                          )}
+                          {/* blanket */}
+                          <div
+                            className="absolute rounded-t-2xl rounded-b-lg border border-white/10"
+                            style={{
+                              left: '6%',
+                              right: '6%',
+                              bottom: '6%',
+                              height: '52%',
+                              background: blanket,
+                              boxShadow: '0 -2px 10px rgba(0,0,0,0.18)'
+                            }}
+                          />
+                          <div
+                            className="absolute rounded-full"
+                            style={{ left: '16%', right: '16%', bottom: '50%', height: '8%', background: 'rgba(255,235,242,0.45)' }}
+                          />
+                          <div className="absolute animate-pulse text-sm md:text-base" style={{ right: '8%', top: '0%' }}>💤</div>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        className="absolute transition-all duration-300 pointer-events-none z-10"
+                        style={{
+                          left: `${((pos.x + 0.5) / ROOM_COLS) * 100}%`,
+                          top: `${((pos.y + 0.95) / ROOM_ROWS) * 100}%`,
+                          width: `${(1.4 / ROOM_COLS) * 100}%`,
+                          height: `${(1.9 / ROOM_ROWS) * 100}%`,
+                          transform: 'translate(-50%, -100%)'
+                        }}
+                      >
+                        {spriteOk ? (
+                          <img
+                            src="/sprites/yui_room_original.webp"
+                            alt="Character"
+                            className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+                            onError={() => setSpriteOk(false)}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-end justify-center text-2xl md:text-4xl">🧍‍♀️</div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </>
               )}
 

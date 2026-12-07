@@ -58,6 +58,12 @@ export const ToolExecutorModule: CortexModule = {
           default: 5,
           description: 'How many extra turns the LLM may request via max_iterations_override in tool arguments, on top of the base cap.'
         },
+        repeatToolThresholds: {
+          type: 'string',
+          label: 'Repeat Tool Reminder Thresholds',
+          default: '3,5,8',
+          description: 'Advisory loop guard (comma-separated counts). When the same tool is called with identical arguments N times in one run, Yui gets a notice to change approach instead of looping. Never blocks execution.'
+        },
         nativeTransport: {
           type: 'boolean',
           label: 'Native Tool Transport (Kilo/opencode-style)',

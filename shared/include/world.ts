@@ -16,11 +16,6 @@ export type RoomId = 'studio' | 'bathroom' | 'lounge' | 'pantry' | 'bedroom' | '
 export const ROOM_IDS: RoomId[] = ['studio', 'bathroom', 'lounge', 'pantry', 'bedroom', 'balcony'];
 
 export type FloorId = 1 | 2;
-/** Rooms grouped by floor, matching the two-floor house layout. */
-export const ROOM_FLOORS: Record<FloorId, RoomId[]> = {
-  1: ['studio', 'bathroom', 'lounge', 'pantry'],
-  2: ['bedroom', 'balcony']
-};
 
 export type Facing = 'down' | 'left' | 'right' | 'up';
 export type HotspotId =
@@ -82,6 +77,15 @@ export type WorldActionId =
   | 'dress_up'
   | 'stargaze'
   | 'water_plants'
+  | 'brush_teeth'
+  | 'wash_face'
+  | 'snack'
+  | 'make_coffee'
+  | 'meditate'
+  | 'journal'
+  | 'study'
+  | 'make_bed'
+  | 'tidy_up'
   | 'goto_bathroom'
   | 'goto_lounge'
   | 'goto_studio'
@@ -154,6 +158,15 @@ export const ROOMS: Record<RoomId, RoomDef> = {
   }
 };
 
+/**
+ * Rooms grouped by floor, derived from ROOMS so the 2D and 3D views always see
+ * the same set and the per-floor counts can never drift.
+ */
+export const ROOM_FLOORS: Record<FloorId, RoomId[]> = {
+  1: ROOM_IDS.filter((id) => ROOMS[id].floor === 1),
+  2: ROOM_IDS.filter((id) => ROOMS[id].floor === 2)
+};
+
 export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
   // --- Studio apartment ---
   bed: {
@@ -165,7 +178,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 2, y: 1 },
     footprint: { w: 3, h: 2 },
     facing: 'up',
-    actions: ['sleep']
+    actions: ['sleep', 'make_bed']
   },
   desk: {
     id: 'desk',
@@ -176,7 +189,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 8, y: 1 },
     footprint: { w: 2, h: 2 },
     facing: 'up',
-    actions: ['work']
+    actions: ['work', 'journal', 'study']
   },
   fridge: {
     id: 'fridge',
@@ -187,7 +200,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 10, y: 3 },
     footprint: { w: 2, h: 3 },
     facing: 'right',
-    actions: ['eat', 'drink', 'buy_food']
+    actions: ['eat', 'drink', 'buy_food', 'snack']
   },
   window: {
     id: 'window',
@@ -209,7 +222,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 4, y: 4 },
     footprint: { w: 4, h: 2 },
     facing: 'up',
-    actions: ['rest', 'play']
+    actions: ['rest', 'play', 'meditate', 'tidy_up']
   },
   kitchen: {
     id: 'kitchen',
@@ -220,7 +233,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 6, y: 7 },
     footprint: { w: 3, h: 1 },
     facing: 'down',
-    actions: ['cook']
+    actions: ['cook', 'make_coffee']
   },
   tv: {
     id: 'tv',
@@ -242,7 +255,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 7, y: 0 },
     footprint: { w: 1, h: 2 },
     facing: 'up',
-    actions: ['read']
+    actions: ['read', 'study']
   },
   bathdoor: {
     id: 'bathdoor',
@@ -277,7 +290,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 1, y: 1 },
     footprint: { w: 2, h: 2 },
     facing: 'up',
-    actions: ['shower']
+    actions: ['shower', 'brush_teeth', 'wash_face']
   },
   toilet: {
     id: 'toilet',
@@ -334,7 +347,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 2, y: 4 },
     footprint: { w: 4, h: 2 },
     facing: 'up',
-    actions: ['rest', 'play']
+    actions: ['rest', 'play', 'meditate', 'tidy_up']
   },
   lounge_tv: {
     id: 'lounge_tv',
@@ -356,7 +369,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 0, y: 1 },
     footprint: { w: 1, h: 3 },
     facing: 'left',
-    actions: ['read']
+    actions: ['read', 'study']
   },
   lounge_window: {
     id: 'lounge_window',
@@ -413,7 +426,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 10, y: 1 },
     footprint: { w: 2, h: 3 },
     facing: 'right',
-    actions: ['eat', 'drink', 'buy_food']
+    actions: ['eat', 'drink', 'buy_food', 'snack']
   },
   pantry_counter: {
     id: 'pantry_counter',
@@ -424,7 +437,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 5, y: 1 },
     footprint: { w: 4, h: 1 },
     facing: 'up',
-    actions: ['cook']
+    actions: ['cook', 'make_coffee']
   },
 
   // --- Bedroom (floor 2) ---
@@ -448,7 +461,7 @@ export const HOTSPOTS: Record<HotspotKey, HotspotDef> = {
     anchor: { x: 2, y: 1 },
     footprint: { w: 3, h: 2 },
     facing: 'up',
-    actions: ['sleep']
+    actions: ['sleep', 'make_bed']
   },
   wardrobe: {
     id: 'wardrobe',
@@ -602,7 +615,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'sleep',
     label: 'Sleep',
     hotspot: 'bed',
-    durationSec: 360,
+    durationSec: 28800,
     icon: '😴',
     needDeltas: { energy: 80 },
     moodDeltas: { stress: -10, joy: 3 },
@@ -621,28 +634,28 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'eat',
     label: 'Eat',
     hotspot: 'fridge',
-    durationSec: 60,
+    durationSec: 1200,
     icon: '🍽️',
     needDeltas: { hunger: -55, bladder: 10 },
     moodDeltas: { joy: 5 },
     requiresFood: true,
-    description: 'Eat a meal from the pantry.'
+    description: 'Eat a proper meal from the pantry.'
   },
   drink: {
     id: 'drink',
     label: 'Drink',
     hotspot: 'fridge',
-    durationSec: 30,
+    durationSec: 120,
     icon: '🥤',
     needDeltas: { thirst: -45, bladder: 15 },
     moodDeltas: { joy: 2 },
-    description: 'Drink something cold.'
+    description: 'Drink a glass of water.'
   },
   work: {
     id: 'work',
     label: 'Work',
     hotspot: 'desk',
-    durationSec: 180,
+    durationSec: 3600,
     icon: '💻',
     needDeltas: { energy: -10 },
     moodDeltas: { stress: 4, joy: 2 },
@@ -653,7 +666,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'shower',
     label: 'Shower',
     hotspot: 'shower',
-    durationSec: 120,
+    durationSec: 900,
     icon: '🚿',
     needDeltas: { hygiene: 100 },
     moodDeltas: { stress: -8 },
@@ -663,7 +676,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'toilet',
     label: 'Toilet',
     hotspot: 'toilet',
-    durationSec: 45,
+    durationSec: 300,
     icon: '🚻',
     needDeltas: { bladder: -100 },
     moodDeltas: { stress: -4 },
@@ -673,7 +686,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'rest',
     label: 'Rest',
     hotspot: 'sofa',
-    durationSec: 120,
+    durationSec: 1800,
     icon: '🛋️',
     needDeltas: { energy: 15 },
     moodDeltas: { stress: -12 },
@@ -683,7 +696,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'play',
     label: 'Play',
     hotspot: 'sofa',
-    durationSec: 120,
+    durationSec: 2700,
     icon: '🎮',
     needDeltas: { energy: -5 },
     moodDeltas: { stress: -15, joy: 10, playfulness: 8 },
@@ -693,7 +706,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'gaze_window',
     label: 'Look outside',
     hotspot: 'window',
-    durationSec: 90,
+    durationSec: 600,
     icon: '🌤️',
     needDeltas: {},
     moodDeltas: { stress: -5, curiosity: 10 },
@@ -703,7 +716,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'buy_food',
     label: 'Buy food',
     hotspot: 'fridge',
-    durationSec: 15,
+    durationSec: 900,
     icon: '🛒',
     needDeltas: {},
     wallet: 'buy_food',
@@ -713,7 +726,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'read',
     label: 'Read',
     hotspot: 'bookshelf',
-    durationSec: 600,
+    durationSec: 2700,
     icon: '📚',
     needDeltas: {},
     moodDeltas: { stress: -6, curiosity: 8 },
@@ -723,7 +736,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'watch_tv',
     label: 'Watch TV',
     hotspot: 'tv',
-    durationSec: 900,
+    durationSec: 3600,
     icon: '📺',
     needDeltas: { energy: -4 },
     moodDeltas: { stress: -10, joy: 8 },
@@ -733,7 +746,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'cook',
     label: 'Cook',
     hotspot: 'kitchen',
-    durationSec: 300,
+    durationSec: 2400,
     icon: '🍳',
     needDeltas: { hunger: -35 },
     moodDeltas: { joy: 6 },
@@ -744,7 +757,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'bathe',
     label: 'Bathe',
     hotspot: 'bathtub',
-    durationSec: 600,
+    durationSec: 1800,
     icon: '🛁',
     needDeltas: { hygiene: 100, energy: 5 },
     moodDeltas: { stress: -14, joy: 4 },
@@ -754,7 +767,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'nap',
     label: 'Nap',
     hotspot: 'hammock',
-    durationSec: 1200,
+    durationSec: 1800,
     icon: '🛌',
     needDeltas: { energy: 25 },
     moodDeltas: { stress: -8, joy: 2 },
@@ -764,7 +777,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'dress_up',
     label: 'Dress up',
     hotspot: 'wardrobe',
-    durationSec: 180,
+    durationSec: 900,
     icon: '🧥',
     needDeltas: { energy: -2 },
     moodDeltas: { joy: 6, playfulness: 6, stress: -4 },
@@ -774,7 +787,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'stargaze',
     label: 'Stargaze',
     hotspot: 'railing',
-    durationSec: 300,
+    durationSec: 1200,
     icon: '🌌',
     needDeltas: {},
     moodDeltas: { stress: -8, curiosity: 12 },
@@ -784,17 +797,108 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'water_plants',
     label: 'Water plants',
     hotspot: 'planter',
-    durationSec: 120,
+    durationSec: 600,
     icon: '🪴',
     needDeltas: {},
     moodDeltas: { joy: 4, curiosity: 6, stress: -3 },
     description: 'Water the potted plants on the balcony.'
   },
+  brush_teeth: {
+    id: 'brush_teeth',
+    label: 'Brush teeth',
+    hotspot: 'shower',
+    durationSec: 180,
+    icon: '🪥',
+    needDeltas: { hygiene: 8 },
+    moodDeltas: { stress: -2 },
+    description: 'Brush teeth at the bathroom sink.'
+  },
+  wash_face: {
+    id: 'wash_face',
+    label: 'Wash face',
+    hotspot: 'shower',
+    durationSec: 180,
+    icon: '🧼',
+    needDeltas: { hygiene: 10 },
+    moodDeltas: { stress: -3 },
+    description: 'Wash face and freshen up at the sink.'
+  },
+  snack: {
+    id: 'snack',
+    label: 'Snack',
+    hotspot: 'fridge',
+    durationSec: 600,
+    icon: '🍪',
+    needDeltas: { hunger: -20, thirst: -5 },
+    moodDeltas: { joy: 4 },
+    requiresFood: true,
+    description: 'Grab a quick snack from the fridge.'
+  },
+  make_coffee: {
+    id: 'make_coffee',
+    label: 'Make coffee',
+    hotspot: 'kitchen',
+    durationSec: 600,
+    icon: '☕',
+    needDeltas: { thirst: -20, energy: 6 },
+    moodDeltas: { joy: 3, stress: -2 },
+    description: 'Brew a warm cup of coffee.'
+  },
+  meditate: {
+    id: 'meditate',
+    label: 'Meditate',
+    hotspot: 'sofa',
+    durationSec: 900,
+    icon: '🧘',
+    needDeltas: { energy: 5 },
+    moodDeltas: { stress: -14, curiosity: 2 },
+    description: 'Sit quietly and meditate to clear the mind.'
+  },
+  journal: {
+    id: 'journal',
+    label: 'Journal',
+    hotspot: 'desk',
+    durationSec: 1200,
+    icon: '📓',
+    needDeltas: { energy: -2 },
+    moodDeltas: { stress: -6, curiosity: 4, joy: 2 },
+    description: 'Write thoughts down in a journal at the desk.'
+  },
+  study: {
+    id: 'study',
+    label: 'Study',
+    hotspot: 'desk',
+    durationSec: 2700,
+    icon: '📝',
+    needDeltas: { energy: -8 },
+    moodDeltas: { curiosity: 12, stress: 2 },
+    description: 'Study and learn something new at the desk.'
+  },
+  make_bed: {
+    id: 'make_bed',
+    label: 'Make bed',
+    hotspot: 'bed',
+    durationSec: 300,
+    icon: '🛏️',
+    needDeltas: { energy: -2 },
+    moodDeltas: { joy: 3, stress: -2 },
+    description: 'Tidy up and make the bed.'
+  },
+  tidy_up: {
+    id: 'tidy_up',
+    label: 'Tidy up',
+    hotspot: 'sofa',
+    durationSec: 1200,
+    icon: '🧹',
+    needDeltas: { energy: -6 },
+    moodDeltas: { stress: -5, joy: 3 },
+    description: 'Tidy up the room a bit.'
+  },
   goto_bathroom: {
     id: 'goto_bathroom',
     label: 'Go to bathroom',
     hotspot: 'bathdoor',
-    durationSec: 4,
+    durationSec: 15,
     icon: '🚪',
     needDeltas: {},
     goto: 'bathroom',
@@ -804,7 +908,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'goto_lounge',
     label: 'Go to lounge',
     hotspot: 'lounge_entrance',
-    durationSec: 4,
+    durationSec: 15,
     icon: '🚪',
     needDeltas: {},
     goto: 'lounge',
@@ -814,7 +918,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'goto_studio',
     label: 'Back to studio',
     hotspot: 'bath_door',
-    durationSec: 4,
+    durationSec: 15,
     icon: '🚪',
     needDeltas: {},
     goto: 'studio',
@@ -824,7 +928,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'goto_pantry',
     label: 'Go to pantry',
     hotspot: 'pantry_entrance',
-    durationSec: 4,
+    durationSec: 15,
     icon: '🚪',
     needDeltas: {},
     goto: 'pantry',
@@ -834,7 +938,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'goto_bedroom',
     label: 'Go upstairs',
     hotspot: 'stairs_up',
-    durationSec: 4,
+    durationSec: 20,
     icon: '🪜',
     needDeltas: {},
     goto: 'bedroom',
@@ -844,7 +948,7 @@ export const WORLD_ACTIONS: Record<WorldActionId, WorldActionDef> = {
     id: 'goto_balcony',
     label: 'Go to balcony',
     hotspot: 'balcony_door',
-    durationSec: 4,
+    durationSec: 15,
     icon: '🚪',
     needDeltas: {},
     goto: 'balcony',
@@ -962,7 +1066,7 @@ export const DEFAULT_WORLD_CONFIG: WorldConfig = {
   startUserBalance: 500,
   startAgentBalance: 200,
   workWage: 30,
-  workDurationSec: 180,
+  workDurationSec: 3600,
   foodPrice: 10,
   dailyRent: 25,
   decisionCooldownSec: 60,

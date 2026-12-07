@@ -102,6 +102,10 @@ class BackgroundToolDispatcher {
     return true;
   }
 
+  public listPending(): PendingToolSet[] {
+    return Array.from(this.pendingTools.values()).map((p) => ({ ...p, toolCalls: [...p.toolCalls] }));
+  }
+
   private async _drainQueue(
     contextId: string,
     settings: any,

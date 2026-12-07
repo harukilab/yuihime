@@ -1127,15 +1127,50 @@ export class MultiChannelQueue {
 
           // Goal-driven proactive push (Stage G.3): if there is an active focus goal,
           // steer the spontaneous message to push goal progress.
+          // Safety guard (deepseek-harness inspired): round cap + stall disarm so
+          // auto-continue cannot loop forever on a blocked/stale goal; disarmed on restart.
           let goalProactivePrompt: string | null = null;
           try {
             const focusGoal = getFocusGoal();
             if (focusGoal) {
-              const subgoals = getGoalChildren(focusGoal.id);
-              const subLines = subgoals.length > 0
-                ? subgoals.map(c => `- ${c.status === 'completed' ? '[x]' : '[ ]'} ${c.title}`).join('\n')
-                : '- (no sub-goal yet)';
-              goalProactivePrompt = `[AUTONOMOUS_GOAL_PUSH]: User (${senderName}) has been idle for ${Math.round(idleSeconds)} seconds. You have an active goal: "${focusGoal.title}" (${Math.round((focusGoal.progress || 0) * 100)}%). Nudge this goal's progress naturally in a short, sweet message fitting your personality. DO NOT force it or hallucinate (do not pretend to do things that did not happen).
+              const g: any = (globalThis as any);
+              if (!g.__yuiGoalPushGuard) g.__yuiGoalPushGuard = new Map<string, { count: number; lastProgress: number; lastPushAt: number; disarmed: boolean; reason?: string }>();
+              const guardMap: Map<string, { count: number; lastProgress: number; lastPushAt: number; disarmed: boolean; reason?: string }> = g.__yuiGoalPushGuard;
+              const key = `${contextId}::${focusGoal.id}`;
+              const prev = guardMap.get(key) || { count: 0, lastProgress: Number(focusGoal.progress || 0), lastPushAt: 0, disarmed: false };
+              let goalCfg: any = {};
+              try {
+                const raw = (globalThis as any).__yuihimeConfig?.modules?.['goal-decomposition'] || (globalThis as any).__yuihimeConfig?.['goal-decomposition'] || {};
+                goalCfg = raw || {};
+              } catch (_) { goalCfg = {}; }
+              const maxRounds = Math.max(1, Number(goalCfg.maxAutoContinueRounds ?? 6));
+              const stallRounds = Math.max(2, Number(goalCfg.stallRounds ?? 3));
+              const progressNow = Number(focusGoal.progress || 0);
+              const progressed = progressNow > prev.lastProgress + 0.001;
+              const nextCount = progressed ? 1 : (prev.count + 1);
+              const stalled = !progressed && nextCount >= stallRounds;
+              const capped = nextCount > maxRounds;
+              if (prev.disarmed) {
+                console.log(`[PROACTIVE_ENGINE_GOAL] Auto-push disarmed for goal "${focusGoal.title}" (${prev.reason || 'disarmed'}).`);
+              } else if (capped || stalled) {
+                prev.disarmed = true;
+                prev.reason = capped ? `round_cap_${maxRounds}` : `stalled_${stallRounds}`;
+                prev.count = nextCount;
+                prev.lastProgress = progressNow;
+                prev.lastPushAt = Date.now();
+                guardMap.set(key, prev);
+                console.warn(`[PROACTIVE_ENGINE_GOAL] Auto-push paused for goal "${focusGoal.title}" reason=${prev.reason} count=${nextCount} progress=${progressNow.toFixed(2)} (safety guard).`);
+              } else {
+                prev.count = nextCount;
+                prev.lastProgress = progressNow;
+                prev.lastPushAt = Date.now();
+                prev.disarmed = false;
+                guardMap.set(key, prev);
+                const subgoals = getGoalChildren(focusGoal.id);
+                const subLines = subgoals.length > 0
+                  ? subgoals.map(c => `- ${c.status === 'completed' ? '[x]' : '[ ]'} ${c.title}`).join('\n')
+                  : '- (no sub-goal yet)';
+                goalProactivePrompt = `[AUTONOMOUS_GOAL_PUSH]: User (${senderName}) has been idle for ${Math.round(idleSeconds)} seconds. You have an active goal: "${focusGoal.title}" (${Math.round((focusGoal.progress || 0) * 100)}%). Nudge this goal's progress naturally in a short, sweet message fitting your personality. DO NOT force it or hallucinate (do not pretend to do things that did not happen).
 
 Current sub-goals:
 ${subLines}
@@ -1146,10 +1181,11 @@ ${recentContext}
 ==========================================
 
 Open a casual chat that sincerely touches on this goal, then continue naturally!`;
-              console.log(`[PROACTIVE_ENGINE_GOAL] Directing impulse to goal: "${focusGoal.title}"`);
+                console.log(`[PROACTIVE_ENGINE_GOAL] Directing impulse to goal: "${focusGoal.title}" (round ${nextCount}/${maxRounds}).`);
+              }
             }
           } catch (goalErr) {
-            console.warn("[PROACTIVE_ENGINE_GOAL_ERR] Goal push skipped:", goalErr?.message || goalErr);
+            console.warn("[PROACTIVE_ENGINE_GOAL_ERR] Goal push skipped:", (goalErr as any)?.message || goalErr);
           }
 
           // Format explicit prompting detailing Yui's subjective longing impulse so the LLM understands it is an internal urge

@@ -3,7 +3,7 @@ import { ToolModule } from '@shared/include/types';
 const manifest = {
   "id": "manage_bgproc",
   "name": "Background Process Manager",
-  "description": "Spawn, monitor, stop, and remove long-running external processes (e.g. Python servers, Node scripts, shell daemons) as persistent background tasks. Use 'spawn' to start a detached process, 'list' to see all, 'logs' to tail output, 'stop' to terminate, and 'remove' to clean up.",
+  "description": "Spawn, monitor, stop, and remove long-running external processes (e.g. Python servers, Node scripts, shell daemons) as persistent background tasks. Use 'spawn' to start a detached process, 'list' to see all bgproc processes, 'jobs' to see a unified view of all background jobs (bgproc + tool dispatch + subagents), 'logs' to tail output, 'stop' to terminate, and 'remove' to clean up.",
   "version": "1.0.0",
   "type": "TOOL",
   "order": 108,
@@ -12,8 +12,8 @@ const manifest = {
     "properties": {
       "action": {
         "type": "string",
-        "enum": ["spawn", "list", "stop", "remove", "logs"],
-        "description": "Action to perform: spawn=start new process, list=show all processes, stop=send SIGTERM, remove=delete exited process from registry, logs=tail stdout/stderr"
+        "enum": ["spawn", "list", "jobs", "stop", "remove", "logs"],
+        "description": "Action to perform: spawn=start new process, list=show all bgproc processes, jobs=unified background job registry (bgproc + tool dispatch + subagents), stop=send SIGTERM, remove=delete exited process from registry, logs=tail stdout/stderr"
       },
       "command": {
         "type": "string",
@@ -80,6 +80,11 @@ export const BgProcTool: ToolModule = {
 
       case 'list': {
         const res = await fetch(`${base}/api/tools/bgproc/list`);
+        return res.json();
+      }
+
+      case 'jobs': {
+        const res = await fetch(`${base}/api/tools/jobs`);
         return res.json();
       }
 

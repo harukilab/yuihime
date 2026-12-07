@@ -76,10 +76,10 @@ export const WorldRoomModule: CortexModule = {
           type: 'slider',
           label: 'Work Duration (seconds)',
           default: DEFAULT_WORLD_CONFIG.workDurationSec,
-          min: 10,
-          max: 3600,
-          step: 10,
-          description: 'How long one work session lasts.'
+          min: 60,
+          max: 28800,
+          step: 60,
+          description: 'How long one work session lasts (real seconds, 1:1 with real time).'
         },
         foodPrice: {
           type: 'number',

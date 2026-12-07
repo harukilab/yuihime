@@ -176,6 +176,21 @@ export async function maybeCompactContext(opts: {
  * the compacted context instead of the full one. Deterministic (no extra LLM
  * call), non-blocking, and off by budget when historyCompactionEnabled=false.
  */
+function sanitizeNativeTurnBlocks(blocks: any[][]): any[][] {
+  // Selective boundary/pruner checks: keep only well-formed turn blocks
+  // ([assistant tool_calls] followed by role:"tool" rows). Drop orphan/stale rows.
+  const out: any[][] = [];
+  for (const block of blocks) {
+    if (!Array.isArray(block) || block.length === 0) continue;
+    const first = block[0];
+    if (!first || first.role !== 'assistant' || !Array.isArray(first.tool_calls) || first.tool_calls.length === 0) continue;
+    const tools = block.filter((m: any) => m && m.role === 'tool');
+    if (tools.length === 0) continue;
+    out.push([first, ...tools]);
+  }
+  return out;
+}
+
 export function maybeCompactNativeHistory(opts: {
   loopContext: any;
   settings: any;
@@ -187,7 +202,11 @@ export function maybeCompactNativeHistory(opts: {
   if (cfg.historyCompactionEnabled === false) return;
 
   const lc = opts.loopContext;
-  const blocks: any[][] = Array.isArray(lc.nativeTurnBlocks) ? lc.nativeTurnBlocks : [];
+  const rawBlocks: any[][] = Array.isArray(lc.nativeTurnBlocks) ? lc.nativeTurnBlocks : [];
+  const blocks = sanitizeNativeTurnBlocks(rawBlocks);
+  if (blocks.length !== rawBlocks.length) {
+    lc.nativeTurnBlocks = blocks;
+  }
   if (blocks.length === 0) return;
 
   const contextLimit = Number(cfg.historyContextLimit) || 110000;

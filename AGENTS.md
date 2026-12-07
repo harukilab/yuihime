@@ -10,15 +10,16 @@ This file provides guidance to the AI agent when working with code in this repos
 ## Architecture boundaries
 - `server.ts` is the daemon (Express + WS); `web/` is a separate Vite React app built to `dist/web`. `shared/` (`@shared/*`) is the only cross-boundary layer.
 - `web/src/**` must never import backend modules (`src/core/**`, `src/drivers/**`, `shared/drivers/**`, Node builtins); talk to the daemon only through REST or WebSocket.
-- Core services and agent definitions must be **statically imported** from `server.ts` / `RegistryInitializer.ts`. Dynamic `import()` of `./cortex.js`, `database.js`, agent definitions or `fast-glob` patterns causes `ERR_MODULE_NOT_FOUND` in the bundled `dist/server.cjs`. In Vite-consumed files, also use static Node builtin imports (browser stubs come from `serverModuleStubPlugin`).
-- Do not modify `web/vite.config.ts`.
-- Modules auto-register through `RegistryInitializer.ts`. Never add manual registration; add standalone driver/provider/module files instead.
-- Treat `server.ts`, `web/src/app/layout.tsx` and `src/core/kernel/` as infrastructure; do not put feature logic there.
+- Core services and agent definitions must be **statically imported** from `server.ts` / `src/core/RegistryInitializer.ts`. Dynamic `import()` of `./cortex.js`, `database.js`, agent definitions or `fast-glob` patterns causes `ERR_MODULE_NOT_FOUND` in the bundled `dist/server.cjs`. In Vite-consumed files, also use static Node builtin imports (browser stubs come from `serverModuleStubPlugin` in `web/vite.config.ts`).
+- Do not try to modify `web/vite.config.ts` unless absolutely necessary.
+- Modules auto-register through `src/core/RegistryInitializer.ts`. Never add manual registration; add standalone driver/provider/module files instead.
+- Treat `server.ts`, `web/src/app/layout.tsx`, and `src/core/kernel/` as infrastructure; do not put feature logic there.
 
 ## Commands
+- `npm run dev` — runs `tsx server.ts` (daemon; in dev it serves the web UI via Vite middleware). `npm run dev:web` runs Vite standalone.
 - `npm run build` — web, then server. Use `npm run build:server` for daemon-only changes; any change under `web/` or `shared/` needs the full build.
 - `npm run lint` — `tsc --noEmit`.
-- Tests in `tools/tester/` are standalone tsx scripts (`npx tsx tools/tester/<file>.ts`); there is no test framework.
+- Tests in `tools/tester/` are standalone tsx scripts (`npx tsx tools/tester/<file>.ts`); there is no test framework. `tools/tester/` is gitignored (local scratch tests).
 - Deploy after every change: `npm run build 2>&1 | tail -3 && tools/yui-daemon.sh restart 2>&1 | tail -3 && curl -s http://127.0.0.1:3000/api/health; echo`
 - `python3 tools/update_log.py --type ... --title ... --bullet ...` bumps `package.json`, `shared/constants.ts`, `README.md` and prepends `UPDATE_LOG.md`. Run it for every change, then rebuild/restart so the version is live.
 - `python3 tools/push_gh.py` updates logs and commits/pushes (usage in `tools/README.md`).
@@ -42,6 +43,7 @@ This file provides guidance to the AI agent when working with code in this repos
 - Data and config live in `~/.yuihime/` (`data/config.toml`, override `$YUIHIME_CONFIG`); defaults live in `shared/constants.ts`. Path aliases: `@/*`→`src/*`, `@shared/*`→`shared/*`, `@web/*`→`web/src/*`.
 - `better-sqlite3` is native: run `npm install` after a fresh checkout or ARM move.
 - Daemon lifecycle: `tools/yui-daemon.sh start|stop|restart|status|logs [N]`; a watchdog probes `/api/health`. When touching shutdown/signal code, handle `EADDRINUSE` and SIGINT/SIGTERM so no daemon keeps holding the port.
+- Web UI serving can be disabled with `--no-ui` / `YUIHIME_NO_UI=1`; dev serves `web/` via Vite middleware, prod serves `dist/web`.
 - Before using tools or the REST API, check `tools/README.md` and `docs/API_QUICKREF.md`. Read/write Yui state with `tools/yui-data.sh` (schema in `tools/yui-data.md`) instead of editing the DB directly.
 
 <!-- CODEGRAPH_START -->

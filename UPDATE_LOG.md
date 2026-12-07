@@ -1,6 +1,92 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.440] - 2026-12-07
+### Feature: Unified background job registry and native history compaction hardening
+- Add BackgroundJobRegistry and /api/tools/jobs to list bgproc, tool-dispatch, and subagent runs in one view; manage_bgproc gains jobs action.
+- Harden native history compaction with selective turn-block boundary/pruner checks to drop orphan/stale blocks before budget trimming/persist rewrite.
+- Expose SubAgentManager.listRuns() for unified job visibility.
+
+
+## [4.439] - 2026-12-07
+### Feature: Cron missed-run latest-only execution and receipt hardening
+- Cron repeating windows missed during downtime now execute only the latest due window (no backlog replay) and record status ok_missed_latest_only.
+- Harden cron run receipts: await onRunComplete persistence, record terminal status for one-shot runs, and restore boot tasks with lastRun/receipt hooks while skipping stale one-shot targets.
+
+
+## [4.438] - 2026-12-07
+### Feature: Explicit reviewed plan mode for tool approvals
+- Enhance ApprovalGate plan requests with planId, structured step list, review timestamps, and decision notes for explicit plan review/audit.
+- Update cortex plan mode to pause with a reviewed plan (step/risk summary) before modifying tool execution; approval/denial logs now include plan IDs.
+- Keeps existing permission gating behavior while making plan approval flow explicit and reviewable (deepseek-harness-inspired control).
+
+
+## [4.437] - 2026-12-07
+### Feature: Goal auto-continue safety guard (round cap + stall pause)
+- Add safety guard for autonomous goal-push: per goal/context round cap and stall detection pause auto-continue when no progress is made.
+- Expose guard controls in Goal Decomposition settings (maxAutoContinueRounds, stallRounds) and log disarm/pause reasons to prevent runaway proactive loops.
+- Guard state is in-memory (resets on restart) to avoid persistent stuck loops after deploy/restart.
+
+
+## [4.436] - 2026-12-07
+### Feature: Sub-agent depth guard and safer delegation context
+- Add depth/maxDepth to sub-agent run options and enforce nested-delegation limits in SubAgentManager (default max depth 2).
+- Propagate sub-agent depth through delegate tool runs/background spawns so nested delegation cannot recurse unbounded.
+- Record runId on SubAgentResult for easier correlation across list/status/wait/cancel flows.
+
+
+## [4.435] - 2026-12-07
+### Feature: Controllable sub-agent runs (list/cancel/background)
+- Upgrade SubAgentManager with named run records, status tracking, max-concurrency guard, cancellation, wait/get/list, and background completion events/broadcasts.
+- Extend delegate tool (v2) with actions: run/background/list/status/wait/cancel and runId-aware results while keeping parallel run default.
+- Background sub-agent runs return immediately with run IDs; completion emits SUBAGENT_COMPLETED and a WS subagent_update notice.
+
+
+## [4.434] - 2026-12-07
+### Feature: Repeat tool-call loop guard (advisory)
+- Add an advisory repeat-tool guard in the cortex think loop: identical (tool,args) calls in one run trigger a notice at configurable thresholds (default 3,5,8) so the model changes approach instead of looping.
+- Implement canonicalized (tool,args) repeat counting with delivery-tool exclusion and run-scoped state; expose thresholds via Tool Executor settings (repeatToolThresholds).
+- Guard is non-blocking (advisory only) and logs [REPEAT_TOOL_GUARD] when injected; inspired by deepseek-harness repeat-tool-reminder behavior.
+
+
+## [4.433] - 2026-12-07
+### Feature: More realistic 1:1 real-world activities
+- Add new daily activities (brush teeth, wash face, snack, make coffee, meditate, journal, study, make bed, tidy up) and map them to room hotspots.
+- Retune action durations to realistic real-world seconds (1:1 with timeScale=1) including meals, hygiene, work, rest, and room transitions.
+- Extend autonomous selection/scoring for the new activities and raise default work session to 1 hour.
+
+
+## [4.432] - 2026-12-06
+### Fix: Guard 3D sleep blanket null visibility
+- Avoid setting visible on null blanket refs when the current room has no bed blanket.
+
+
+## [4.431] - 2026-12-06
+### Fix: 2D room shows sleep blanket on bed
+- Show a bed blanket overlay with sleeping Yui in 2D when sleeping on the studio or bedroom bed.
+- Keep the wake-up control and bed interactions working while the 2D sleep pose is shown.
+
+
+## [4.430] - 2026-12-06
+### Fix: 3D sleep shows Yui tucked in bed
+- Show a blanket and sleeping pose on studio/bedroom beds when activity is sleep.
+- Hide the standing 3D billboard while Yui is sleeping in bed so the pose reads clearly.
+
+
+## [4.429] - 2026-12-06
+### Feature: Room 2D/3D parity and 3D camera controls
+- Derive ROOM_FLOORS from ROOMS so the 2D/3D room sets and per-floor counts cannot drift.
+- Make the 3D bathroom branch explicit so every RoomId is covered.
+- Add PageUp/PageDown floor switching and per-floor room counts to the room view.
+- Add clamped camera pan (right/shift-drag, arrow keys), double-click/R reset, and keyboard access in the 3D room.
+
+
+## [4.428] - 2026-12-06
+### Fix: Refresh bathroom, bedroom, and pantry 2D backgrounds
+- - Regenerate the bathroom, bedroom, and pantry backgrounds full-bleed without white cutaway margins.
+- - Match the cozy painterly studio lighting and keep the central floor open for the Yui sprite.
+
+
 ## [4.427] - 2026-12-06
 ### Fix: 3D room Yui uses the original artwork billboard
 - Replace the primitive 3D chibi with a bottom-anchored billboard of the original Yui room sprite.

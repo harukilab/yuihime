@@ -207,7 +207,7 @@ import { startSettingsTUI } from "./src/core/server/settingsTUI.js";
 import { registerAPIRoutes, activeWSConnections, activeStreamClients, broadcastToWS, getCronAction } from "./src/core/server/apiRouter.js";
 import { Kernel } from "./src/core/kernel/core.js";
 import { AIService } from "./src/core/kernel/ai.js";
-import { CronModule } from "./src/core/kernel/cron.js";
+import { CronModule, getOneShotFireAtMs } from "./src/core/kernel/cron.js";
 import { NeuralInterface } from "./src/core/kernel/NeuralInterface.js";
 import { MultiChannelQueue } from "./src/core/kernel/MultiChannelQueue.js";
 import { startWorldTicker } from "./src/core/world/worldScheduler.js";
@@ -424,14 +424,38 @@ async function startServer() {
 
   const savedTasks = db.prepare("SELECT * FROM cron_tasks").all() as any[];
   for (const task of savedTasks) {
+    const schedule = String(task.schedule || '').trim();
+    const repeating = task.repeating === 1;
+    const fireAt = typeof task.fire_at === 'number' ? task.fire_at : undefined;
+    // Receipt hardening: skip stale one-shot tasks that are already past-due or disabled without a future fire target.
+    if (!repeating) {
+      const dueAt = fireAt ?? (getOneShotFireAtMs(schedule) || undefined);
+      if (task.enabled !== 1 || !dueAt || dueAt < Date.now() - 60_000) {
+        console.log(`[CRON_BOOT] Skipping stale one-shot task ${task.id} (${task.name}) — no future fire target.`);
+        continue;
+      }
+    }
     cron.registerTask({
       id: task.id,
       name: task.name,
-      schedule: task.schedule,
+      schedule,
       enabled: task.enabled === 1,
-      repeating: task.repeating === 1,
-      fire_at: task.fire_at ?? undefined,
-      action: getCronAction(task.id, task.name, task.repeating === 1, db)
+      repeating,
+      fire_at: fireAt,
+      lastRun: typeof task.lastRun === 'number' ? task.lastRun : undefined,
+      action: getCronAction(task.id, task.name, repeating, db),
+      onRunComplete: async (status: string, err: string | null, _durationMs: number) => {
+        try {
+          const ts = Date.now();
+          if (repeating) {
+            db.prepare("UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ? WHERE id = ?").run(ts, status, err, task.id);
+          } else {
+            db.prepare("UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ?, enabled = 0 WHERE id = ?").run(ts, status, err, task.id);
+          }
+        } catch (persistErr: any) {
+          console.warn('[CRON_BOOT] Failed to persist cron receipt:', persistErr?.message || persistErr);
+        }
+      }
     });
   }
 

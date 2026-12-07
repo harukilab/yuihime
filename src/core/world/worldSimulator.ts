@@ -281,6 +281,40 @@ function scoreAction(
       return night ? 22 : null;
     case 'water_plants':
       return 12 + (night ? 0 : 3);
+    case 'brush_teeth': {
+      if (needs.hygiene > 85) return null;
+      return 18 + (100 - needs.hygiene) * 0.25;
+    }
+    case 'wash_face': {
+      if (needs.hygiene > 90) return null;
+      return 10 + (100 - needs.hygiene) * 0.15;
+    }
+    case 'snack': {
+      if (!input.hasFood || needs.hunger < 35 || needs.hunger > 70) return null;
+      return 10 + needs.hunger * 0.25;
+    }
+    case 'make_coffee': {
+      if (needs.energy > 75 || needs.thirst < 15) return null;
+      const morning = hour >= 5 && hour <= 11;
+      return 10 + (morning ? 10 : 0) + (75 - needs.energy) * 0.2;
+    }
+    case 'meditate':
+      if (needs.energy < 15) return null;
+      return 10 + (night ? 2 : 0);
+    case 'journal':
+      if (needs.energy < 20) return null;
+      return 9 + (night ? 4 : 0);
+    case 'study':
+      if (needs.energy < 30) return null;
+      return 13 + (night ? 0 : 3);
+    case 'make_bed': {
+      const morning = hour >= 6 && hour <= 10;
+      if (!morning && needs.energy < 30) return null;
+      return morning ? 14 : 6;
+    }
+    case 'tidy_up':
+      if (needs.energy < 25) return null;
+      return 9 + (night ? 0 : 2);
     default:
       return null;
   }
@@ -305,6 +339,15 @@ const SELECTION_ORDER: WorldActionId[] = [
   'gaze_window',
   'stargaze',
   'water_plants',
+  'brush_teeth',
+  'wash_face',
+  'snack',
+  'make_coffee',
+  'meditate',
+  'journal',
+  'study',
+  'make_bed',
+  'tidy_up',
   'goto_bathroom',
   'goto_lounge',
   'goto_studio',

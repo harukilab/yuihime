@@ -26,6 +26,12 @@ export interface SubAgentRunOptions {
   promptOverride?: string;
   /** Override the system prompt instead of the definition's (direct session mode). */
   systemPromptOverride?: string;
+  /** Nesting depth (0 = top-level). Used to enforce max sub-agent depth. */
+  depth?: number;
+  /** Maximum allowed nesting depth. */
+  maxDepth?: number;
+  /** Run in background (non-blocking) mode. */
+  background?: boolean;
 }
 
 export interface SubAgentResult {
@@ -38,4 +44,5 @@ export interface SubAgentResult {
   moodDelta?: any;
   error?: string;
   latencyMs: number;
+  runId?: string;
 }

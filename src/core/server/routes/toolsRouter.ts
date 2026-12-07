@@ -15,6 +15,7 @@ import { StorageServer } from "@shared/drivers/storageServer.js";
 import { searchMemories } from "../../memorySearch";
 import { SystemRegistry } from "@shared/core/registry";
 import { BackgroundProcessManager } from "../../kernel/BackgroundProcessManager";
+import { BackgroundJobRegistry } from "../../kernel/BackgroundJobRegistry.js";
 import { load } from "cheerio";
 import { genId } from '@shared/core/idGen';
 
@@ -1492,6 +1493,21 @@ export function registerToolsRoutes(app: express.Express, db: any) {
       }
 
       res.json({ success: true, message: `Tool ${id} deleted successfully.` });
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // --- Unified background jobs (bgproc + tool dispatch + subagents) ---
+  app.get("/api/tools/jobs", async (_req, res) => {
+    try {
+      const jobs = BackgroundJobRegistry.list();
+      res.json({
+        success: true,
+        count: jobs.length,
+        running: jobs.filter(j => j.status === 'running' || j.status === 'pending').length,
+        jobs,
+      });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

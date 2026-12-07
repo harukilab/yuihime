@@ -33,7 +33,7 @@ import { stripCodeFences, isolateBraceBlock, liftNestedProperties } from './json
 import { FastTrackRunner } from './fastTrackRunner';
 import { extractBestJsonObject, extractJsonObject } from './jsonExtract';
 import { makeToolCall } from './cortexThinkEngineUtils';
-import { compileMaxStepsPrompt, isDeliveryTool, isTransientToolError, classifyToolExecutionError } from './loopGuards.js';
+import { compileMaxStepsPrompt, isDeliveryTool, isTransientToolError, classifyToolExecutionError, createRepeatToolState, noteRepeatToolCall, buildRepeatToolReminder, normalizeRepeatToolThresholds } from './loopGuards.js';
 import { isInterimSpeech } from '@/modules/LiveStatusToolsModule.js';
 import { maybeCompactContext, maybeCompactNativeHistory } from './contextCompactor.js';
 import { loadNativeMessages, appendNativeMessages, clearNativeMessages } from './nativeTransport.js';
@@ -232,13 +232,13 @@ export async function executeCortexThink(
       if (isApprovalReply(input)) {
         const resolved = ApprovalGate.getInstance().approve(contextId);
         if (resolved) {
-          logs.push(`[APPROVAL] User approved ${resolved.kind}: ${resolved.toolNames.join(', ')}.`);
+          logs.push(`[APPROVAL] User approved ${resolved.kind}${resolved.planId ? ` (${resolved.planId})` : ''}: ${resolved.toolNames.join(', ')}.`);
           memories.push({
             id: 'approval_' + Date.now(),
             ownerId: 'system',
             type: 'observation',
             speaker: 'System',
-            content: `[SYSTEM_APPROVAL] User approved the ${resolved.kind === 'plan' ? 'plan' : 'tool execution'}: ${resolved.toolNames.join(', ')}. Proceed with the execution.`,
+            content: `[SYSTEM_APPROVAL] User approved the ${resolved.kind === 'plan' ? `plan${resolved.planId ? ` (${resolved.planId})` : ''}` : 'tool execution'}: ${resolved.toolNames.join(', ')}. Proceed with the execution.`,
             timestamp: Date.now(),
             importance: 0.8,
             tags: ['approval', contextId],
@@ -249,13 +249,13 @@ export async function executeCortexThink(
       } else if (isDenialReply(input)) {
         const resolved = ApprovalGate.getInstance().deny(contextId);
         if (resolved) {
-          logs.push(`[APPROVAL] User denied ${resolved.kind}: ${resolved.toolNames.join(', ')}.`);
+          logs.push(`[APPROVAL] User denied ${resolved.kind}${resolved.planId ? ` (${resolved.planId})` : ''}: ${resolved.toolNames.join(', ')}.`);
           memories.push({
             id: 'denial_' + Date.now(),
             ownerId: 'system',
             type: 'observation',
             speaker: 'System',
-            content: `[SYSTEM_DENIAL] User denied the ${resolved.kind === 'plan' ? 'plan' : 'tool execution'}: ${resolved.toolNames.join(', ')}. DO NOT execute the denied items; ask or offer alternatives.`,
+            content: `[SYSTEM_DENIAL] User denied the ${resolved.kind === 'plan' ? `plan${resolved.planId ? ` (${resolved.planId})` : ''}` : 'tool execution'}: ${resolved.toolNames.join(', ')}. DO NOT execute the denied items; ask or offer alternatives.`,
             timestamp: Date.now(),
             importance: 0.8,
             tags: ['denial', contextId],
@@ -266,9 +266,9 @@ export async function executeCortexThink(
       } else {
         // Unclear yes/no reply — treat as denied (conservative) to avoid
         // stalling the loop; Yui will adjust the plan.
-        const resolved = ApprovalGate.getInstance().deny(contextId);
+        const resolved = ApprovalGate.getInstance().deny(contextId, 'unclear_reply');
         if (resolved) {
-          logs.push(`[APPROVAL] Non-explicit reply — ${resolved.kind} treated as denied.`);
+          logs.push(`[APPROVAL] Non-explicit reply — ${resolved.kind}${resolved.planId ? ` (${resolved.planId})` : ''} treated as denied.`);
         }
       }
     }
@@ -558,6 +558,12 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
   // gave a final answer — give one chance to correct (similar to opencode, which
   // returns the tool error to the model then continues until the model is truly done).
   let realToolFailurePending = false;
+  // Advisory repeat-tool guard (deepseek-harness inspired): detect identical
+  // (tool,args) repeats per run and inject a nudge so the model changes approach.
+  // Never blocks execution; counts are run-scoped and reset on fresh user message.
+  const repeatToolState = createRepeatToolState();
+  const repeatToolThresholds = normalizeRepeatToolThresholds((settings as any)?.['tool-executor']?.repeatToolThresholds);
+  const repeatToolFirstThreshold = repeatToolThresholds[0] || 3;
   let animations: string[] = snapshot ? (snapshot.accumulatingBuffer?.animations || []) : [];
   let moodImpact: any = snapshot ? (snapshot.accumulatingBuffer?.moodImpacts || {}) : {};
   const toolExecutionHistory: any[] = [];
@@ -1195,9 +1201,9 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
 
           const pauseAndAsk = (request: ApprovalRequest): any => {
             const msg = request.kind === 'plan'
-              ? `${request.summary}\n\n⚠️ Approval needed before I proceed. Reply "yes"/"continue" to approve, or "no"/"change" to adjust.`
+              ? `${request.summary}\n\n⚠️ Plan review required before execution. Reply "yes"/"continue" to approve this plan, or "no"/"change" to reject and adjust it.`
               : `${request.summary}\n\n🔒 Reply "yes" to allow, or "no" to deny.`;
-            logs.push(`[APPROVAL] ${request.kind} request: ${request.toolNames.join(', ')}`);
+            logs.push(`[APPROVAL] ${request.kind} request${request.planId ? ` (${request.planId})` : ''}: ${request.toolNames.join(', ')}`);
             return {
               response: msg,
               logs,
@@ -1230,19 +1236,27 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
             riskyToolsCfg.length > 0 ? riskyToolsCfg.includes(name) : DEFAULT_RISKY_TOOLS.includes(name);
           const modifyingCalls = realCalls.filter((tc: any) => isModifyingName(tc.tool || tc.name));
 
-          // 1) Plan Mode: ask for a plan before executing modification tools (only the first time).
+          // 1) Plan Mode: ask for a reviewed plan before executing modification tools (only the first time).
           if (planModeEnabled && modifyingCalls.length > 0 && !approval.isPlanApproved(contextId)) {
-            const planText = modifyingCalls.map((tc: any) => {
+            const planSteps = modifyingCalls.map((tc: any, idx: number) => {
               const name = tc.tool || tc.name;
               const args = typeof tc.args === 'object' && tc.args ? tc.args : {};
               const summary = Object.entries(args).slice(0, 4)
                 .map(([k, v]: [string, any]) => `${k}=${typeof v === 'string' ? (v.length > 60 ? v.slice(0, 60) + '…' : v) : JSON.stringify(v)}`)
                 .join(', ');
-              return summary ? `  • ${name} (${summary})` : `  • ${name}`;
-            }).join('\n');
-            const planMsg = `📋 *My plan:*\n${planText}`;
-            approval.requestPlan(contextId, planMsg, modifyingCalls.map((tc: any) => tc.tool || tc.name));
-            return pauseAndAsk(approval.get(contextId)!);
+              return {
+                id: `step_${idx + 1}`,
+                tool: name,
+                summary: summary || '(no args)',
+                risk: isModifyingName(name) ? 'modify' as const : 'read' as const
+              };
+            });
+            const planText = planSteps.map((s: any) => `  • ${s.id} [${s.risk}] ${s.tool} — ${s.summary}`).join('\n');
+            const planMsg = `📋 *Plan (review required):*\n${planText}\n\nMode: explicit reviewed plan. I will pause before modifying actions until you approve.`;
+            approval.requestPlan(contextId, planMsg, planSteps.map((s: any) => s.tool), planSteps as any);
+            const pending = approval.get(contextId);
+            logs.push(`[PLAN_MODE] Awaiting explicit plan review (${pending?.planId || 'no-id'}) for ${planSteps.length} step(s).`);
+            return pauseAndAsk(pending!);
           }
 
           // 2) Permission Gating: filter risky tools (deny) / request permission (ask).
@@ -1828,6 +1842,56 @@ if (typeof parsedArgs === 'string') {
         tools_called: toolsToCall,
         results: toolResults
       });
+
+      // Advisory repeat-tool guard: if the same tool is called with identical
+      // arguments repeatedly in this run, inject a model-facing notice (not a block).
+      // Delivery tools are excluded (they intentionally repeat in some flows) and a
+      // fresh user interjection is represented by a new run so this state is scoped.
+      try {
+        const repeatNotices: string[] = [];
+        const seenThisIteration = new Set<string>();
+        for (let i = 0; i < toolsToCall.length; i++) {
+          const tc = toolsToCall[i] || {};
+          const tName = String(tc.tool || tc.name || tc.function?.name || '').trim();
+          if (!tName || isDeliveryTool(tName)) continue;
+          const args = tc.args ?? tc.arguments ?? tc.function?.arguments ?? {};
+          const note = noteRepeatToolCall(repeatToolState, tName, args, repeatToolThresholds);
+          if (note.thresholdHit && !seenThisIteration.has(note.key)) {
+            seenThisIteration.add(note.key);
+            const notice = buildRepeatToolReminder(tName, note.count, args, repeatToolFirstThreshold);
+            repeatNotices.push(notice);
+            logs.push(`[REPEAT_TOOL_GUARD] ${tName} repeated ${note.count}x with identical args (threshold ${note.thresholdHit}). Advisory notice injected.`);
+          }
+        }
+        if (repeatNotices.length > 0) {
+          const repeatText = repeatNotices.join('\n\n');
+          const repeatMemoryId = `repeat_tool_${Date.now()}_${genId(5)}`;
+          const repeatMemory: any = {
+            id: repeatMemoryId,
+            ownerId: 'local_user',
+            type: 'observation' as const,
+            speaker: 'System',
+            content: `[SYSTEM_OBSERVATION]: ${repeatText}`,
+            timestamp: Date.now() + 6,
+            importance: 0.7,
+            tags: ['tool_observation', 'repeat_tool_guard'],
+            context: contextId,
+            sentiment: 0.2
+          };
+          memories.push(repeatMemory);
+          loopGeneratedMemories.push(repeatMemory);
+          // Also feed the native transport path so the next model step sees it
+          // even when JSON-prompt memory integration is not the active channel.
+          try {
+            loopContext.toolMessages = [
+              ...(Array.isArray((loopContext as any).toolMessages) ? (loopContext as any).toolMessages : []),
+              { role: 'user', content: repeatText }
+            ];
+          } catch (_) { /* advisory only */ }
+        }
+      } catch (repeatErr: any) {
+        logs.push(`[REPEAT_TOOL_GUARD] Non-blocking guard error: ${repeatErr?.message || repeatErr}`);
+      }
       // Persist tool calls + results into the LLM audit log for UI inspection
       try {
          LlmIoAuditor.recordToolExecution({

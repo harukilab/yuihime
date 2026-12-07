@@ -5,10 +5,30 @@ import { genId } from '@shared/core/idGen';
 import { injectCharacterName } from '../kernel/characterName.js';
 import { extractSpeechFromToolEnvelope, stripInlineToolCallFragments } from '../openaiTools.js';
 import { ExternalInjectionBus } from '../kernel/externalInjectionBus.js';
+import { eventBus } from '@shared/core/kernel/event-bus';
+import { broadcastToWS } from '../server/apiRouter.js';
+
+export type SubAgentRunStatus = 'running' | 'completed' | 'failed' | 'canceled';
+
+export interface SubAgentRunRecord {
+  id: string;
+  agentId: string;
+  status: SubAgentRunStatus;
+  startTime: number;
+  endTime?: number;
+  contextId: string;
+  input: string;
+  background: boolean;
+  result?: SubAgentResult;
+  error?: string;
+}
 
 export class SubAgentManager {
   private static instance: SubAgentManager;
-  private activeRuns: Map<string, { startTime: number; options: SubAgentRunOptions }> = new Map();
+  private activeRuns: Map<string, { startTime: number; options: SubAgentRunOptions; abortController: AbortController; status: SubAgentRunStatus; agentId: string; contextId: string; input: string; background: boolean; promise?: Promise<SubAgentResult> }> = new Map();
+  private recentRuns: SubAgentRunRecord[] = [];
+  private maxRecentRuns = 50;
+  private maxConcurrent = 4;
 
   private constructor() {}
 
@@ -18,6 +38,12 @@ export class SubAgentManager {
     }
     return SubAgentManager.instance;
   }
+
+  public setMaxConcurrent(n: number) {
+    if (Number.isFinite(n) && n >= 1) this.maxConcurrent = Math.floor(n);
+  }
+
+  public getMaxConcurrent() { return this.maxConcurrent; }
 
   async spawn(agentId: string, options: SubAgentRunOptions): Promise<SubAgentResult> {
     const definition = SubAgentRegistry.get(agentId);
@@ -34,41 +60,9 @@ export class SubAgentManager {
       };
     }
 
-    const startTime = Date.now();
-    const runId = `${agentId}_${Date.now()}_${genId(5)}`;
-    this.activeRuns.set(runId, { startTime, options });
-
-    try {
-      const scopedContext = this.buildScopedContext(definition, options);
-      const prompt = this.buildPrompt(definition, options, scopedContext);
-
-      const gateway = SystemRegistry.getModule<any>('provider-gateway');
-      if (!gateway) {
-        throw new Error('Provider gateway not available for sub-agent execution');
-      }
-
-      const response = await gateway.run(prompt, options.state, {
-        ...options.parentContext,
-        ...scopedContext,
-        isSubAgent: true,
-        subAgentId: agentId
-      });
-
-      const latencyMs = Date.now() - startTime;
-      const result: SubAgentResult = {
-        agentId,
-        success: true,
-        response: sanitizeSubAgentResponse(response.rawResult || response.response || ''),
-        thoughts: response.thoughts || [],
-        actions: response.actions || [],
-        newMemories: response.newMemories || [],
-        moodDelta: response.moodDelta || {},
-        latencyMs
-      };
-
-      return result;
-    } catch (err: any) {
-      const latencyMs = Date.now() - startTime;
+    const depth = Number((options as any)?.depth || (options as any)?.parentContext?.subAgentDepth || 0);
+    const maxDepth = Number((options as any)?.maxDepth || (options as any)?.parentContext?.maxSubAgentDepth || 2);
+    if (depth >= maxDepth) {
       return {
         agentId,
         success: false,
@@ -76,20 +70,235 @@ export class SubAgentManager {
         thoughts: [],
         actions: [],
         newMemories: [],
-        error: err.message || String(err),
-        latencyMs
+        error: `Sub-agent depth limit reached (${depth}/${maxDepth}). Nested delegation is blocked at this depth.`,
+        latencyMs: 0
       };
-    } finally {
-      this.activeRuns.delete(runId);
     }
+
+    const runningCount = Array.from(this.activeRuns.values()).filter(r => r.status === 'running').length;
+    if (runningCount >= this.maxConcurrent) {
+      return {
+        agentId,
+        success: false,
+        response: '',
+        thoughts: [],
+        actions: [],
+        newMemories: [],
+        error: `Sub-agent capacity reached (${runningCount}/${this.maxConcurrent} active). Wait for a run to finish or cancel one.`,
+        latencyMs: 0
+      };
+    }
+
+    const startTime = Date.now();
+    const runId = `${agentId}_${Date.now()}_${genId(5)}`;
+    const abortController = new AbortController();
+    const runEntry: { startTime: number; options: SubAgentRunOptions; abortController: AbortController; status: SubAgentRunStatus; agentId: string; contextId: string; input: string; background: boolean; promise?: Promise<SubAgentResult> } = { startTime, options, abortController, status: 'running' as SubAgentRunStatus, agentId, contextId: options.contextId, input: options.input, background: !!(options as any).background };
+    this.activeRuns.set(runId, runEntry);
+
+    const runPromise = (async (): Promise<SubAgentResult> => {
+      try {
+        const scopedContext = this.buildScopedContext(definition, options);
+        const prompt = this.buildPrompt(definition, options, scopedContext);
+
+        const gateway = SystemRegistry.getModule<any>('provider-gateway');
+        if (!gateway) {
+          throw new Error('Provider gateway not available for sub-agent execution');
+        }
+
+        const response = await gateway.run(prompt, options.state, {
+          ...options.parentContext,
+          ...scopedContext,
+          isSubAgent: true,
+          subAgentId: agentId,
+          subAgentDepth: depth + 1,
+          maxSubAgentDepth: maxDepth,
+          signal: abortController.signal
+        });
+
+        const latencyMs = Date.now() - startTime;
+        const result: SubAgentResult = {
+          agentId,
+          success: true,
+          response: sanitizeSubAgentResponse(response.rawResult || response.response || ''),
+          thoughts: response.thoughts || [],
+          actions: response.actions || [],
+          newMemories: response.newMemories || [],
+          moodDelta: response.moodDelta || {},
+          latencyMs
+        };
+        (result as any).runId = runId;
+        this._finishRun(runId, 'completed', result);
+        return result;
+      } catch (err: any) {
+        const latencyMs = Date.now() - startTime;
+        const canceled = abortController.signal.aborted || /abort|canceled/i.test(String(err?.message || err));
+        const result: SubAgentResult = {
+          agentId,
+          success: false,
+          response: '',
+          thoughts: [],
+          actions: [],
+          newMemories: [],
+          error: canceled ? 'Sub-agent run canceled' : (err.message || String(err)),
+          latencyMs
+        };
+        (result as any).runId = runId;
+        this._finishRun(runId, canceled ? 'canceled' : 'failed', result);
+        return result;
+      }
+    })();
+
+    runEntry.promise = runPromise;
+    return runPromise;
+  }
+
+  spawnBackground(agentId: string, options: SubAgentRunOptions): { accepted: boolean; runId?: string; error?: string } {
+    const definition = SubAgentRegistry.get(agentId);
+    if (!definition) return { accepted: false, error: `Sub-agent ${agentId} not found in registry` };
+    const runningCount = Array.from(this.activeRuns.values()).filter(r => r.status === 'running').length;
+    if (runningCount >= this.maxConcurrent) {
+      return { accepted: false, error: `Sub-agent capacity reached (${runningCount}/${this.maxConcurrent} active).` };
+    }
+    const startTime = Date.now();
+    const runId = `${agentId}_${Date.now()}_${genId(5)}`;
+    const abortController = new AbortController();
+    const runEntry: { startTime: number; options: SubAgentRunOptions; abortController: AbortController; status: SubAgentRunStatus; agentId: string; contextId: string; input: string; background: boolean; promise?: Promise<SubAgentResult> } = { startTime, options: { ...options, background: true } as any, abortController, status: 'running' as SubAgentRunStatus, agentId, contextId: options.contextId, input: options.input, background: true };
+    this.activeRuns.set(runId, runEntry);
+
+    const runPromise = (async (): Promise<SubAgentResult> => {
+      try {
+        const scopedContext = this.buildScopedContext(definition, options);
+        const prompt = this.buildPrompt(definition, options, scopedContext);
+        const gateway = SystemRegistry.getModule<any>('provider-gateway');
+        if (!gateway) throw new Error('Provider gateway not available for sub-agent execution');
+        const depth = Number((options as any)?.depth || (options as any)?.parentContext?.subAgentDepth || 0);
+        const maxDepth = Number((options as any)?.maxDepth || (options as any)?.parentContext?.maxSubAgentDepth || 2);
+        if (depth >= maxDepth) {
+          throw new Error(`Sub-agent depth limit reached (${depth}/${maxDepth}). Nested delegation is blocked at this depth.`);
+        }
+        const response = await gateway.run(prompt, options.state, {
+          ...options.parentContext,
+          ...scopedContext,
+          isSubAgent: true,
+          subAgentId: agentId,
+          subAgentDepth: depth + 1,
+          maxSubAgentDepth: maxDepth,
+          signal: abortController.signal
+        });
+        const latencyMs = Date.now() - startTime;
+        const result: SubAgentResult = { agentId, success: true, response: sanitizeSubAgentResponse(response.rawResult || response.response || ''), thoughts: response.thoughts || [], actions: response.actions || [], newMemories: response.newMemories || [], moodDelta: response.moodDelta || {}, latencyMs, runId };
+        this._finishRun(runId, 'completed', result);
+        return result;
+      } catch (err: any) {
+        const latencyMs = Date.now() - startTime;
+        const canceled = abortController.signal.aborted || /abort|canceled/i.test(String(err?.message || err));
+        const result: SubAgentResult = { agentId, success: false, response: '', thoughts: [], actions: [], newMemories: [], error: canceled ? 'Sub-agent run canceled' : (err.message || String(err)), latencyMs, runId };
+        this._finishRun(runId, canceled ? 'canceled' : 'failed', result);
+        return result;
+      }
+    })();
+    runEntry.promise = runPromise;
+    return { accepted: true, runId };
+  }
+
+  private _finishRun(runId: string, status: SubAgentRunStatus, result: SubAgentResult) {
+    const entry = this.activeRuns.get(runId);
+    const record: SubAgentRunRecord = {
+      id: runId,
+      agentId: result.agentId,
+      status,
+      startTime: entry?.startTime || Date.now(),
+      endTime: Date.now(),
+      contextId: entry?.contextId || entry?.options?.contextId || 'unknown',
+      input: entry?.input || entry?.options?.input || '',
+      background: !!entry?.background,
+      result,
+      error: result.error
+    };
+    this.activeRuns.delete(runId);
+    this.recentRuns.unshift(record);
+    if (this.recentRuns.length > this.maxRecentRuns) this.recentRuns.length = this.maxRecentRuns;
+
+    try { eventBus.emit('SUBAGENT_COMPLETED', { runId, agentId: record.agentId, status, success: result.success, contextId: record.contextId }); } catch (_) {}
+    try {
+      broadcastToWS({
+        type: 'subagent_update',
+        data: {
+          runId,
+          agentId: record.agentId,
+          status,
+          success: result.success,
+          contextId: record.contextId,
+          latencyMs: result.latencyMs,
+          responsePreview: (result.response || result.error || '').slice(0, 240)
+        }
+      });
+    } catch (_) {}
+  }
+
+  getRun(runId: string): SubAgentRunRecord | { id: string; agentId: string; status: SubAgentRunStatus; startTime: number; contextId: string; input: string; background: boolean } | undefined {
+    const active = this.activeRuns.get(runId);
+    if (active) {
+      return { id: runId, agentId: active.agentId, status: active.status, startTime: active.startTime, contextId: active.contextId, input: active.input, background: active.background };
+    }
+    return this.recentRuns.find(r => r.id === runId);
+  }
+
+  cancel(runId: string): boolean {
+    const active = this.activeRuns.get(runId);
+    if (!active || active.status !== 'running') return false;
+    try { active.abortController.abort(); } catch (_) {}
+    return true;
+  }
+
+  async waitFor(runId: string, timeoutMs = 30000): Promise<SubAgentRunRecord | null> {
+    const active = this.activeRuns.get(runId);
+    if (active?.promise) {
+      await Promise.race([active.promise, new Promise(r => setTimeout(r, Math.max(0, timeoutMs)))]);
+    } else {
+      const start = Date.now();
+      while (Date.now() - start < timeoutMs) {
+        const done = this.recentRuns.find(r => r.id === runId);
+        if (done) return done;
+        await new Promise(r => setTimeout(r, 150));
+      }
+    }
+    return this.recentRuns.find(r => r.id === runId) || null;
   }
 
   getActiveRuns() {
     return Array.from(this.activeRuns.entries()).map(([id, data]) => ({
       id,
-      agentId: id.split('_')[0],
-      ...data
+      agentId: data.agentId,
+      status: data.status,
+      startTime: data.startTime,
+      contextId: data.contextId,
+      input: data.input,
+      background: data.background,
+      elapsedMs: Date.now() - data.startTime
     }));
+  }
+
+  listRuns(limit = 20): Array<SubAgentRunRecord & { runId: string; depth: number }> {
+    const active = Array.from(this.activeRuns.entries()).map(([id, data]) => ({
+      id,
+      runId: id,
+      agentId: data.agentId,
+      status: data.status,
+      startTime: data.startTime,
+      contextId: data.contextId,
+      input: data.input,
+      background: !!data.background,
+      depth: (data.options as any)?.depth || 0,
+    } as any));
+    const done = this.recentRuns.map(r => ({ ...r, runId: r.id, depth: 0 }));
+    return [...active, ...done]
+      .sort((a: any, b: any) => (b.startTime || 0) - (a.startTime || 0))
+      .slice(0, Math.max(1, limit));
+  }
+
+  getRecentRuns(limit = 20): SubAgentRunRecord[] {
+    return this.recentRuns.slice(0, Math.max(1, limit));
   }
 
   private buildScopedContext(definition: SubAgentDefinition, options: SubAgentRunOptions): any {

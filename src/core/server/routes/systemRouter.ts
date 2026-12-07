@@ -849,7 +849,19 @@ export function registerSystemRoutes(app: express.Express, db: any) {
         context_id: final_context_id,
         chat_type: final_chat_type,
         sender_name: final_sender_name,
-        action: getCronAction(id, final_name, final_repeating, db)
+        action: getCronAction(id, final_name, final_repeating, db),
+        onRunComplete: async (status: string, err: string | null, _durationMs: number) => {
+          try {
+            const ts = Date.now();
+            if (final_repeating) {
+              db.prepare("UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ? WHERE id = ?").run(ts, status, err, id);
+            } else {
+              db.prepare("UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ?, enabled = 0 WHERE id = ?").run(ts, status, err, id);
+            }
+          } catch (persistErr: any) {
+            console.warn('[CRON_ROUTE] Failed to persist cron receipt:', persistErr?.message || persistErr);
+          }
+        }
       });
     } else {
       cron.stopTask(id);

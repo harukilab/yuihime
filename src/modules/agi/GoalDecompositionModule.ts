@@ -90,6 +90,22 @@ export const GoalDecompositionModule: CortexModule = {
           min: 1,
           max: 50,
           description: 'Only log goal focus at most every N cycles to avoid log spam.'
+        },
+        maxAutoContinueRounds: {
+          type: 'number',
+          label: 'Max Auto-Continue Rounds',
+          default: 6,
+          min: 1,
+          max: 50,
+          description: 'Safety cap for autonomous goal-push auto-continue per goal/context before pausing (prevents runaway loops).'
+        },
+        stallRounds: {
+          type: 'number',
+          label: 'Stall Rounds Before Pause',
+          default: 3,
+          min: 1,
+          max: 20,
+          description: 'Pause auto-continue when a goal shows no progress for this many proactive pushes.'
         }
       }
     }

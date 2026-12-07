@@ -196,6 +196,11 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
         await retryDbOperation(() => db.prepare(
           "UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ? WHERE id = ?"
         ).run(startedAt, status, error, id), 'update-cron-status');
+      } else {
+        // Harden one-shot receipt: keep a terminal status row if the task record still exists.
+        await retryDbOperation(() => db.prepare(
+          "UPDATE cron_tasks SET lastRun = ?, last_status = ?, last_error = ?, enabled = 0 WHERE id = ?"
+        ).run(startedAt, status, error, id), 'update-cron-status-oneshot');
       }
       await retryDbOperation(() => db.prepare(`
         DELETE FROM cron_run_history WHERE task_id = ? AND id NOT IN (
@@ -203,7 +208,7 @@ export const getCronAction = (id: string, name: string, repeating: boolean, db: 
         )
       `).run(id, id), 'prune-cron-run');
     } catch (persistErr: any) {
-      console.warn("[CRON] Failed to persist run record:", persistErr.message);
+      console.warn("[CRON] Failed to persist run record:", (persistErr as any)?.message || persistErr);
     }
   };
 

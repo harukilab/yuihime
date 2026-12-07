@@ -745,8 +745,14 @@ export class CronModule {
       }
 
       if (cronExpressionMatches(parsed.expr, new Date(), tz)) {
+        // Missed-run policy (deepseek-harness inspired): if the daemon was down and
+        // multiple windows were missed, run only the latest due window (no backlog replay).
+        const missed = !!(task.lastRun && (Date.now() - task.lastRun) > 90000);
+        if (missed) {
+          console.warn(`[CRON] Missed cron window(s) detected for ${task.name}; running latest only (no catch-up backlog).`);
+        }
         task.lastRunMinuteStamp = currentMinuteStamp;
-        await this.runTask(task);
+        await this.runTask(task, { missedLatestOnly: missed });
       }
     }, 20000);
 
@@ -754,7 +760,7 @@ export class CronModule {
     console.log(`[CRON] Standard Cron Task started: ${task.name} (${parsed.expr}${tz ? ` / ${tz}` : ''})`);
   }
 
-  private async runTask(task: CronTask, opts?: { oneShot?: boolean }): Promise<void> {
+  private async runTask(task: CronTask, opts?: { oneShot?: boolean; missedLatestOnly?: boolean }): Promise<void> {
     if (task.running) {
       console.warn(`[CRON] Task ${task.name} is still running from previous trigger. Skipping overlapping execution.`);
       return;
@@ -765,6 +771,7 @@ export class CronModule {
     let error: string | null = null;
     try {
       await task.action();
+      if (opts?.missedLatestOnly) status = 'ok_missed_latest_only';
     } catch (e: any) {
       status = 'error';
       error = e?.message || String(e);
@@ -777,9 +784,9 @@ export class CronModule {
       task.lastError = error;
       task.runHistory = [...(task.runHistory || []).slice(-19), { runAt: start, status, durationMs, error }];
       try {
-        task.onRunComplete?.(status, error, durationMs);
+        await Promise.resolve(task.onRunComplete?.(status, error, durationMs));
       } catch (persistErr: any) {
-        console.warn('[CRON] Failed to persist run record:', persistErr.message);
+        console.warn('[CRON] Failed to persist run record:', (persistErr as any)?.message || persistErr);
       }
       if (opts?.oneShot) {
         this.removeTask(task.id);

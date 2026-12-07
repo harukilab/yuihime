@@ -236,14 +236,29 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
     let azimuth = 0.55;
     let elevation = 0.72;
     let radius = 14.5;
+    // Pan is clamped around the room so the camera cannot drift into the void.
+    let panX = 0;
+    let panZ = 0;
+    const PAN_LIMIT_X = 3.2;
+    const PAN_LIMIT_Z = 2.2;
 
     const applyCamera = () => {
+      const focusX = target.x + panX;
+      const focusZ = target.z + panZ;
       camera.position.set(
-        target.x + Math.sin(azimuth) * Math.cos(elevation) * radius,
+        focusX + Math.sin(azimuth) * Math.cos(elevation) * radius,
         target.y + Math.sin(elevation) * radius,
-        target.z + Math.cos(azimuth) * Math.cos(elevation) * radius
+        focusZ + Math.cos(azimuth) * Math.cos(elevation) * radius
       );
-      camera.lookAt(target);
+      camera.lookAt(focusX, target.y, focusZ);
+    };
+    const resetView = () => {
+      azimuth = 0.55;
+      elevation = 0.72;
+      radius = 14.5;
+      panX = 0;
+      panZ = 0;
+      applyCamera();
     };
     applyCamera();
 
@@ -259,6 +274,11 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.touchAction = 'none';
     renderer.domElement.style.cursor = 'grab';
+    renderer.domElement.tabIndex = 0;
+    renderer.domElement.setAttribute(
+      'aria-label',
+      '3D room. Drag to rotate, right-drag or shift-drag to pan, scroll to zoom, arrow keys pan, R resets.'
+    );
     mount.appendChild(renderer.domElement);
 
     const hemi = new THREE.HemisphereLight(0xffe7c8, 0x2a1a12, 0.9);
@@ -352,6 +372,7 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
     const room = viewRoom ?? snapshot.yui.room;
     const yuiHere = snapshot.yui.room === room;
     const inStudio = room === 'studio';
+    const inBathroom = room === 'bathroom';
     const inLounge = room === 'lounge';
     const inPantry = room === 'pantry';
     const inBedroom = room === 'bedroom';
@@ -423,6 +444,8 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       groups[id] = group;
       return group;
     };
+    let blanketStudio: any = null;
+    let blanketBedroom: any = null;
 
     let lanternA: any = null;
     let lanternB: any = null;
@@ -481,6 +504,15 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
     addSphere(bed, M.cream, 0.055, -0.1, 1.0, -0.5, 10);
     addSphere(bed, M.cream, 0.055, 0.1, 1.0, -0.5, 10);
     catPlush.scale.set(1.25, 0.9, 1);
+    // Blanket pulled over Yui when she sleeps here.
+    blanketStudio = new THREE.Group();
+    blanketStudio.visible = false;
+    bed.add(blanketStudio);
+    addBox(blanketStudio, M.rose, 2.45, 0.16, 1.35, 0, 0.84, 0.28);
+    addBox(blanketStudio, M.roseDeep, 2.45, 0.03, 0.18, 0, 0.93, 0.86);
+    // Small sleeping head peeking above the pillow.
+    addSphere(blanketStudio, M.skin, 0.2, 0, 0.9, -0.38, 14);
+    addSphere(blanketStudio, M.hair, 0.21, 0, 0.93, -0.44, 14).scale.set(1, 0.72, 1);
 
     // Desk
     const deskPos = layout('desk');
@@ -817,6 +849,14 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       addBox(bed, M.white, 0.76, 0.18, 0.44, -0.66, 0.76, -0.62);
       addBox(bed, M.white, 0.76, 0.18, 0.44, 0.66, 0.76, -0.62);
       addBox(bed, M.dark, 3, 0.9, 0.12, 0, 0.87, -0.99);
+      // Blanket pulled over Yui when she sleeps here.
+      blanketBedroom = new THREE.Group();
+      blanketBedroom.visible = false;
+      bed.add(blanketBedroom);
+      addBox(blanketBedroom, mat('#b98aa5', { roughness: 0.9 }), 2.52, 0.17, 1.45, 0, 0.86, 0.28);
+      addBox(blanketBedroom, mat('#8f6a86', { roughness: 0.9 }), 2.52, 0.03, 0.2, 0, 0.95, 0.9);
+      addSphere(blanketBedroom, M.skin, 0.2, 0, 0.92, -0.38, 14);
+      addSphere(blanketBedroom, M.hair, 0.21, 0, 0.95, -0.44, 14).scale.set(1, 0.72, 1);
 
       const wardrobePos = layout('wardrobe');
       const wardrobe = hotspotGroup('wardrobe');
@@ -935,7 +975,7 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       const lanternLight = new THREE.PointLight(0xffb45d, 6, 5, 2);
       lanternLight.position.set(0, 1.0, 0);
       lantern.add(lanternLight);
-    } else {
+    } else if (inBathroom) {
       // --- Bathroom ---
       const glass = new THREE.MeshStandardMaterial({
         color: '#cfe8ef',
@@ -1102,6 +1142,7 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
     };
 
     let dragging = false;
+    let panning = false;
     let moved = 0;
     let lastX = 0;
     let lastY = 0;
@@ -1109,10 +1150,11 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
 
     const onPointerDown = (event: PointerEvent) => {
       dragging = true;
+      panning = event.button === 2 || event.shiftKey;
       moved = 0;
       lastX = event.clientX;
       lastY = event.clientY;
-      renderer.domElement.style.cursor = 'grabbing';
+      renderer.domElement.style.cursor = panning ? 'move' : 'grabbing';
       try {
         renderer.domElement.setPointerCapture(event.pointerId);
       } catch {
@@ -1127,8 +1169,13 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
         lastX = event.clientX;
         lastY = event.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
-        azimuth = clamp(azimuth - dx * 0.005, -0.15, 1.0);
-        elevation = clamp(elevation + dy * 0.004, 0.38, 1.08);
+        if (panning) {
+          panX = clamp(panX - dx * 0.02, -PAN_LIMIT_X, PAN_LIMIT_X);
+          panZ = clamp(panZ - dy * 0.02, -PAN_LIMIT_Z, PAN_LIMIT_Z);
+        } else {
+          azimuth = clamp(azimuth - dx * 0.005, -0.15, 1.0);
+          elevation = clamp(elevation + dy * 0.004, 0.38, 1.08);
+        }
         applyCamera();
         return;
       }
@@ -1143,7 +1190,9 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       if (!dragging) return;
       dragging = false;
       renderer.domElement.style.cursor = moved < 6 ? 'pointer' : 'grab';
-      if (moved < 6) {
+      const wasPanning = panning;
+      panning = false;
+      if (!wasPanning && moved < 6) {
         const id = findHotspot(event.clientX, event.clientY);
         selectRef.current(id);
       }
@@ -1155,10 +1204,30 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       applyCamera();
     };
 
+    const onDoubleClick = () => resetView();
+    const onContextMenu = (event: MouseEvent) => event.preventDefault();
+    const onKeyDown = (event: KeyboardEvent) => {
+      const step = 0.25;
+      if (event.key === 'ArrowLeft') panX = clamp(panX - step, -PAN_LIMIT_X, PAN_LIMIT_X);
+      else if (event.key === 'ArrowRight') panX = clamp(panX + step, -PAN_LIMIT_X, PAN_LIMIT_X);
+      else if (event.key === 'ArrowUp') panZ = clamp(panZ - step, -PAN_LIMIT_Z, PAN_LIMIT_Z);
+      else if (event.key === 'ArrowDown') panZ = clamp(panZ + step, -PAN_LIMIT_Z, PAN_LIMIT_Z);
+      else if (event.key === 'r' || event.key === 'R' || event.key === '0') {
+        event.preventDefault();
+        resetView();
+        return;
+      } else return;
+      event.preventDefault();
+      applyCamera();
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    renderer.domElement.addEventListener('dblclick', onDoubleClick);
+    renderer.domElement.addEventListener('contextmenu', onContextMenu);
+    renderer.domElement.addEventListener('keydown', onKeyDown);
 
     const resize = () => {
       const width = mount.clientWidth || 1;
@@ -1189,7 +1258,12 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       const tx = snap.yui.x + 0.5 - ROOM_COLS / 2;
       const tz = snap.yui.y + 0.5 - ROOM_ROWS / 2;
       const here = snap.yui.room === room;
-      yui.visible = here;
+      const sleeping = here && snap.yui.activity === 'sleep';
+      const sleepOnStudioBed = sleeping && snap.yui.hotspot === 'bed' && inStudio;
+      const sleepOnBedroomBed = sleeping && snap.yui.hotspot === 'bedroom_bed' && inBedroom;
+      if (blanketStudio) blanketStudio.visible = sleepOnStudioBed;
+      if (blanketBedroom) blanketBedroom.visible = sleepOnBedroomBed;
+      yui.visible = here && !sleepOnStudioBed && !sleepOnBedroomBed;
       if (here) {
         const dx = tx - curX;
         const dz = tz - curZ;
@@ -1250,6 +1324,9 @@ export default function Room3D({ snapshot, selected, onSelect, viewRoom }: Room3
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('dblclick', onDoubleClick);
+      renderer.domElement.removeEventListener('contextmenu', onContextMenu);
+      renderer.domElement.removeEventListener('keydown', onKeyDown);
       scene.traverse((object: any) => {
         if (object.isMesh) {
           object.geometry?.dispose();
