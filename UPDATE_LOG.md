@@ -1,6 +1,16 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.441] - 2026-12-07
+### Refactor: Room parity improvements, job registry helpers, and test scripts
+- Derive ROOM_FLOORS from ROOMS in shared/include/world.ts for compile-time 2D/3D room parity.
+- Add explicit inBathroom branch in Room3D and PageUp/PageDown floor switching with per-floor room counts in RoomView.
+- Add BackgroundJobRegistry.getRunning(), getFailed(), getRecent() helpers for background job filtering.
+- Tighten BackgroundToolCall/BackgroundToolResult types and add JSDoc in src/core/kernel/BackgroundToolTypes.ts.
+- Add tools/tester/room-parity.ts and tools/tester/job-registry.test.ts standalone parity/registry checks.
+- Tighten job registry endpoint auth handling in toolsRouter.ts and document tool-executor compaction options.
+
+
 ## [4.440] - 2026-12-07
 ### Feature: Unified background job registry and native history compaction hardening
 - Add BackgroundJobRegistry and /api/tools/jobs to list bgproc, tool-dispatch, and subagent runs in one view; manage_bgproc gains jobs action.

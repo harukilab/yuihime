@@ -65,4 +65,19 @@ export class BackgroundJobRegistry {
 
     return jobs.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
   }
+
+  /** Jobs whose status indicates active work (running/pending). */
+  static getRunning(): BackgroundJobRecord[] {
+    return this.list().filter((j) => j.status === 'running' || j.status === 'pending');
+  }
+
+  /** Jobs that ended in failure/error. */
+  static getFailed(): BackgroundJobRecord[] {
+    return this.list().filter((j) => j.status === 'failed' || j.status === 'error');
+  }
+
+  /** Most recent N jobs, newest first (list() is already sorted). */
+  static getRecent(limit = 20): BackgroundJobRecord[] {
+    return this.list().slice(0, Math.max(0, limit));
+  }
 }

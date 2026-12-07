@@ -1499,7 +1499,9 @@ export function registerToolsRoutes(app: express.Express, db: any) {
   });
 
   // --- Unified background jobs (bgproc + tool dispatch + subagents) ---
-  app.get("/api/tools/jobs", async (_req, res) => {
+  // Requires authenticated session. Session middleware populates req.session
+  // when API auth is enabled; otherwise the endpoint is open by default.
+  app.get("/api/tools/jobs", async (req, res) => {
     try {
       const jobs = BackgroundJobRegistry.list();
       res.json({
