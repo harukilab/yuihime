@@ -217,3 +217,4 @@ Peta struktur direktori pasca-pemisahan Web UI ↔ Daemon (lihat UPDATE_LOG `[4.
 - `web/src/core/speech.ts, web/src/ui/modular-settings/settingsConstants.ts, web/src/ui/modular-settings/ProvidersTab.tsx — Piper web playback`
 - `tools/yui-pool.sh — section reset`
 - `Virtual Room (Sims beta): shared/include/world.ts, src/core/world/* (simulator, repository, service, scheduler, prompt cache), worldRouter, WorldRoomModule, world_action tool, web RoomView.`
+- `PromptManager configSchema toolChoice/toolChoiceToolName; cortexThinkEngine toolChoice loop; openaiTools normalizeToolChoice`

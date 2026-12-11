@@ -272,9 +272,17 @@ export const PromptManagerModule: CortexModule = {
           options: [
             { value: 'auto', label: 'Auto - let the model decide when to call tools' },
             { value: 'required', label: 'Required - force at least one tool call per turn' },
-            { value: 'none', label: 'None - disable tool calling' }
+            { value: 'none', label: 'None - disable tool calling' },
+            { value: 'tool', label: 'Tool - force a specific tool (tool_choice with name)' }
           ],
-          description: 'Controls the native tool_choice sent to the provider (Kilo-style tool choice). Applies on top of activeTools.'
+          description: 'Controls the native tool_choice sent to the provider (Kilo-style tool choice). Applies on top of activeTools. Use "tool" together with "Force Tool Name" below to pin a single tool.'
+        },
+        toolChoiceToolName: {
+          type: 'string',
+          label: 'Force Tool Name',
+          default: '',
+          placeholder: 'e.g. websearch, read, write',
+          description: 'When Tool Calling Mode is "tool", forces the LLM to call exactly this tool id. Leave empty to fall back to "auto".'
         }
       }
     }
@@ -425,6 +433,9 @@ export const PromptManagerModule: CortexModule = {
     }
     if (typeof context.toolChoice !== 'string' && config.toolChoice) {
       context.toolChoice = config.toolChoice;
+    }
+    if (config.toolChoiceToolName !== undefined && config.toolChoiceToolName !== null && config.toolChoiceToolName !== '') {
+      context.toolChoiceToolName = config.toolChoiceToolName;
     }
 
     let toolsList = "";

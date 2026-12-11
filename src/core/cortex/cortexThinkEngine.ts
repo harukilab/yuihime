@@ -798,7 +798,28 @@ When calling tools, your "tool_calls" array MUST use the OpenAI-native shape: ea
       // Phase 5 (Kilo parity): on the final agent step force tool_choice 'none'
       // so the model MUST answer with plain text (complements compileMaxStepsPrompt
       // and the tool stripping via disableTools). Undefined otherwise = provider default.
-      loopContext.toolChoice = isLastStep ? 'none' : undefined;
+      // On non-final iterations honor the user's toolChoice from PromptManager config:
+      //   'auto'   -> undefined (provider default)
+      //   'none'   -> none
+      //   'required' -> required
+      //   'tool'   -> force specific tool named in toolChoiceToolName (object form)
+      const userToolChoice: string | undefined = loopContext.toolChoice;
+      if (isLastStep) {
+        loopContext.toolChoice = 'none'; // final shutdown turn: plain text only
+      } else if (userToolChoice === 'auto' || userToolChoice === undefined || userToolChoice === '') {
+        loopContext.toolChoice = undefined; // provider default
+      } else if (userToolChoice === 'tool') {
+        const forcedName = (loopContext.toolChoiceToolName || '').trim();
+        if (forcedName) {
+          // normalizeToolChoice accepts { type: 'tool', name } object form
+          loopContext.toolChoice = { type: 'tool', name: forcedName };
+        } else {
+          loopContext.toolChoice = undefined; // nothing to pin, fall back to auto
+        }
+      } else {
+        // 'required' or 'none' — keep explicit user choice
+        loopContext.toolChoice = userToolChoice;
+      }
       loopContext = await gateway.run(activeIterationInput, state, { 
         ...loopContext, 
         config: loopSettings, 

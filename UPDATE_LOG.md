@@ -1,6 +1,14 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.443] - 2026-12-10
+### Feature: Complete tool_choice modes (auto/required/none/tool) for all LLM providers
+- Add Hermes-style tool_choice control via PromptManager configSchema: auto | required | none | tool (force specific tool by name)
+- New toolChoiceToolName field to pin a single tool id when mode is 'tool'
+- Fix cortexThinkEngine overriding user toolChoice to undefined on every iteration; now honors explicit user choice, forces 'none' only on final shutdown turn
+- normalizeToolChoice supports { type: 'tool', name } object form across OpenAI/OpenRouter/Custom/Local, Anthropic {type:'tool',name}, Gemini functionCallingConfig ANY+allowedFunctionNames
+
+
 ## [4.442] - 2026-12-07
 ### Feature: Provider pool UI management, typecheck fixes, and clean test exit
 - Add Overview/Pool Details view in ProvidersTab with enable/disable toggle and /api/ai/verify health check.
