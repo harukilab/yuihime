@@ -54,15 +54,15 @@ function mergeProviderConfig(
   const merged: any = { ...legacyConf, ...flatConf, ...legacyConfOriginal };
 
   // Normalize apiKey: prefer flat config's apiKey, then legacy, then api_keys
-  let apiKey: any = merged.apiKey || merged.api_keys || merged.api_key || undefined;
+  let apiKey: any = merged.apiKey || merged.api_keys || merged.api_key || merged.apikey || undefined;
 
   // If apiKey is undefined, try to find from either legacy or flat under the original providerId key
   if (!apiKey) {
     // Check legacy providers.<originalId>
-    const legacyKey = legacyConf.apiKey || legacyConf.api_keys || legacyConf.api_key;
+    const legacyKey = legacyConf.apiKey || legacyConf.api_keys || legacyConf.api_key || legacyConf.apikey;
     if (legacyKey) apiKey = legacyKey;
     // Check flat <originalId>
-    const flatKey = flatConf.apiKey || flatConf.api_keys || flatConf.api_key;
+    const flatKey = flatConf.apiKey || flatConf.api_keys || flatConf.api_key || flatConf.apikey;
     if (flatKey) apiKey = flatKey;
   }
 

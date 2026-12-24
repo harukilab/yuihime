@@ -79,7 +79,7 @@ interface AppSettings {
   [key: string]: any;
 }
 
-const API_KEY_FIELDS = new Set(['apiKey', 'api_key', 'apiKeys', 'api_keys']);
+const API_KEY_FIELDS = new Set(['apiKey', 'api_key', 'apiKeys', 'api_keys', 'apikey']);
 
 function normalizeApiKeysForToml(obj: any): void {
   if (!obj || typeof obj !== 'object') return;

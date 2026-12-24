@@ -1,6 +1,12 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.448] - 2026-12-24
+### Fix: Add apikey field support for config.toml API keys
+- Recognize 'apikey' field name in settings.ts API_KEY_FIELDS for env sync and web UI normalization
+- Recognize 'apikey' in configNormalizer.ts mergeProviderConfig apiKey lookup chains (merged, legacy, flat)
+
+
 ## [4.447] - 2026-12-24
 ### fix: perbaiki parse json di NeuralInterface think
 - menambahkan safeJsonParse untuk semua field JSON dari database agar tidak crash saat nilai bukan JSON valid
