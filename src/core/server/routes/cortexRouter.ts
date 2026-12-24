@@ -171,7 +171,7 @@ export function registerCortexRoutes(app: express.Express, db: any) {
       const thinkOptions = req.body.provider || req.body.model
         ? { provider: req.body.provider, model: req.body.model }
         : undefined;
-      const senderName = (req.headers['x-yui-user-name'] || req.headers['x-user-name'] || req.headers['x-yui-user'] || req.body.user || userName || 'external_client') as string;
+      const senderName = (req.headers['x-yui-user-name'] || req.headers['x-user-name'] || req.headers['x-yui-user'] || req.body.user || userName || 'chat') as string;
       const finalContextId = (req.headers['x-yui-context-id'] || req.headers['x-context-id'] || req.headers['x-yui-context'] || req.body.context_id || contextId || 'live_stream') as string;
       const finalChatType = (req.headers['x-yui-chat-type'] || req.headers['x-chat-type'] || req.headers['x-yui-chat-type'] || req.body.chat_type || chatType || 'web') as string;
       if (!input || !input.trim()) {
