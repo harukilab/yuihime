@@ -242,6 +242,7 @@ export async function generateContent(
     ...toKeyArray(providersTable.gemini?.apiKey),
     ...toKeyArray(settingsGemini.apiKey),
     ...toKeyArray(configGemini.apiKey),
+    ...toKeyArray(geminiSettings.api_keys),
     ...toKeyArray(geminiSettings.apiKeysPool)
   ]));
   if (mergedApiKeys.length > 0) {

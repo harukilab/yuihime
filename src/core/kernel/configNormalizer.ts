@@ -92,9 +92,9 @@ function mergeProviderConfig(
 /** Normalize apiKey array: removes placeholder strings */
 export function toKeyArray(raw: MaybeStringOrArray): string[] {
   if (!raw) return [];
-  // Accept array of keys directly (e.g. TOML array api_keys) without
-  // join+split which can drop trailing keys on newline boundaries.
-  const items = Array.isArray(raw) ? raw : [String(raw)];
+  // Accept array of keys directly (e.g. TOML array api_keys)
+  // or a joined string (e.g. UI textarea 'key1\nkey2') split by newline/comma.
+  const items = Array.isArray(raw) ? raw : String(raw).split(/[\n,]+/);
   return items
     .map((k) => (typeof k === 'string' ? k : String(k)).trim())
     .filter((k) => k.length > 0 && !k.toLowerCase().includes('your_api_key'));
