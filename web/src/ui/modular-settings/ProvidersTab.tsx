@@ -186,7 +186,7 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
   }, [providerSubpage, settings.gemini?.fallbackChain, dynamicModels, setDynamicModels]);
 
   const fetchProviderModels = async (providerId: string) => {
-    if (!providerId || dynamicModels[providerId]?.length) return;
+    if (!providerId) return;
     const cfg = getProviderConfig(providerId);
     const apiKey = cfg?.apiKey || cfg?.api_key || cfg?.apiKeys || '';
     const configuredModel = cfg?.model || '';
@@ -200,11 +200,15 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
           value: m.name.split('/').pop() || m.name
         }));
       }
-      // Ensure the configured model from config.toml appears in the selector even
-      // if it isn't returned by the provider's model list endpoint.
-      const existingValues = new Set(serverModels.map(m => m.value));
-      const mergedModels = [...serverModels];
-      if (configuredModel && !existingValues.has(configuredModel)) {
+      const existing = dynamicModels[providerId] || [];
+      const existingValues = new Set(existing.map(m => m.value));
+      const serverValues = new Set(serverModels.map(m => m.value));
+      // Merge server models + existing client models, then prepend configured model if missing.
+      const mergedModels = [
+        ...existing,
+        ...serverModels.filter(m => !existingValues.has(m.value))
+      ];
+      if (configuredModel && !existingValues.has(configuredModel) && !serverValues.has(configuredModel)) {
         mergedModels.unshift({
           label: configuredModel,
           value: configuredModel
