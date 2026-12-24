@@ -300,6 +300,22 @@ private async ensureNodeModules() {
       return;
     }
     await this.ensureNodeModules();
+
+    // Strip flat provider sections (e.g. [gemini], [openai]) that mirror the
+    // [providers.<id>] table. These flat sections are only UI-facing backfills
+    // from denormalizeForWeb; persisting them back to disk re-creates them on
+    // every save, which corrupts the config for users who want only [providers.<id>].
+    const providersTable = this.settings.providers || {};
+    if (providersTable && typeof providersTable === 'object') {
+      for (const providerId of Object.keys(providersTable)) {
+        if (providerId === 'type' || providerId === 'enabled' ||
+            providerId === 'model' || providerId === 'mode') continue;
+        if (this.settings[providerId]) {
+          delete this.settings[providerId];
+        }
+      }
+    }
+
     normalizeApiKeysForToml(this.settings);
     const p = await this.getSettingsPath();
     const content = toml.stringify(this.settings);

@@ -48,6 +48,8 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
   setSelectedSection,
   setSelectedSubmoduleCategory,
   renderFields,
+  dynamicModels,
+  setDynamicModels,
   onShowInfo
 }) => {
   const [rowModelsMap, setRowModelsMap] = React.useState<Record<string, { label: string, value: string }[]>>({});
