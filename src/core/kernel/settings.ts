@@ -317,6 +317,24 @@ private async ensureNodeModules() {
   static denormalizeForWeb(settings: AppSettings): AppSettings {
     const clone = JSON.parse(JSON.stringify(settings));
     denormalizeApiKeysForWeb(clone);
+
+    // Backfill flat [<id>] sections from legacy [providers.<id>] so the web UI
+    // (which reads settings.gemini / settings.openai / settings.anthropic etc.)
+    // sees provider credentials configured under the legacy providers table.
+    const providersTable = clone.providers || {};
+    if (providersTable && typeof providersTable === 'object') {
+      for (const [providerId, provConf] of Object.entries(providersTable)) {
+        if (!provConf || typeof provConf !== 'object') continue;
+        if (['type', 'enabled', 'model', 'mode'].includes(providerId)) continue;
+        for (const k of ['apiKey', 'api_key', 'apiKeys', 'api_keys', 'model', 'models', 'baseUrl', 'base_url', 'url', 'endpoint', 'enabled']) {
+          const v = (provConf as any)[k];
+          if (v !== undefined && v !== null && v !== '') {
+            (clone[providerId] as any)[k] = v;
+          }
+        }
+      }
+    }
+
     return clone;
   }
 

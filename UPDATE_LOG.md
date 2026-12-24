@@ -1,6 +1,11 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.445] - 2026-12-24
+### fix: Web UI provider settings now show legacy providers.gemini keys
+- denormalizeForWeb backfills flat [<id>] sections from [providers.<id>] so settings.gemini / settings.openai etc. render in UI ProvidersTab and keys are visible as configured
+
+
 ## [4.444] - 2026-12-24
 ### fix: Provider config alias support for Rust port compatibility
 - Support both legacy [providers.<id>] and new flat [<id>] config sections plus provider ID alias mapping (google->gemini) so API keys remain workable across TS and Rust port
