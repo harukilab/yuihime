@@ -92,10 +92,11 @@ function mergeProviderConfig(
 /** Normalize apiKey array: removes placeholder strings */
 export function toKeyArray(raw: MaybeStringOrArray): string[] {
   if (!raw) return [];
-  const src = Array.isArray(raw) ? raw.join('\n') : String(raw);
-  return src
-    .split(/[\\n,;]+/)
-    .map((k) => k.trim())
+  // Accept array of keys directly (e.g. TOML array api_keys) without
+  // join+split which can drop trailing keys on newline boundaries.
+  const items = Array.isArray(raw) ? raw : [String(raw)];
+  return items
+    .map((k) => (typeof k === 'string' ? k : String(k)).trim())
     .filter((k) => k.length > 0 && !k.toLowerCase().includes('your_api_key'));
 }
 
