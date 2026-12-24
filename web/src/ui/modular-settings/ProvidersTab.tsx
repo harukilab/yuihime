@@ -189,15 +189,28 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
     if (!providerId || dynamicModels[providerId]?.length) return;
     const cfg = getProviderConfig(providerId);
     const apiKey = cfg?.apiKey || cfg?.api_key || cfg?.apiKeys || '';
+    const configuredModel = cfg?.model || '';
     try {
       const res = await fetch(`/api/ai/models?provider=${providerId}&apiKey=${encodeURIComponent(apiKey)}`);
+      let serverModels: any[] = [];
       if (res.ok) {
         const data = await res.json();
-        setDynamicModels(prev => ({ ...prev, [providerId]: (data.models || []).map((m: any) => ({
+        serverModels = (data.models || []).map((m: any) => ({
           label: m.displayName || m.name.split('/').pop() || m.name,
           value: m.name.split('/').pop() || m.name
-        })) }));
+        }));
       }
+      // Ensure the configured model from config.toml appears in the selector even
+      // if it isn't returned by the provider's model list endpoint.
+      const existingValues = new Set(serverModels.map(m => m.value));
+      const mergedModels = [...serverModels];
+      if (configuredModel && !existingValues.has(configuredModel)) {
+        mergedModels.unshift({
+          label: configuredModel,
+          value: configuredModel
+        });
+      }
+      setDynamicModels(prev => ({ ...prev, [providerId]: mergedModels }));
     } catch {}
   };
 

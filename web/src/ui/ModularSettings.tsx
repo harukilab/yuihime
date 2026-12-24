@@ -987,7 +987,7 @@ export const ModularSettings: React.FC<ModularSettingsProps> = ({
               ) : field.type === 'multiselect' ? (
                 <MultiSelectField
                   options={(currentOptions || []).map((opt: any) => typeof opt === 'string' ? { value: opt, label: opt } : { value: String(opt.value ?? opt), label: String(opt.label ?? opt.value ?? opt) })}
-                  value={Array.isArray(targetConfig[key]) ? targetConfig[key] : (field.default || [])}
+                  value={Array.isArray(targetConfig[key]) ? targetConfig[key] : (targetConfig[key] ? [targetConfig[key]] : (field.default || []))}
                   onChange={(val) => targetUpdateFn(key, val)}
                   isFetching={isFetching}
                   customMode={customInputMode[fetchingKey]}
