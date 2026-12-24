@@ -328,7 +328,7 @@ private async ensureNodeModules() {
       for (const [providerId, provConf] of Object.entries(providersTable)) {
         if (!provConf || typeof provConf !== 'object') continue;
         if (['type', 'enabled', 'model', 'mode'].includes(providerId)) continue;
-        for (const k of ['apiKey', 'api_key', 'apiKeys', 'api_keys', 'model', 'models', 'baseUrl', 'base_url', 'url', 'endpoint', 'enabled']) {
+        for (const k of ['apiKey', 'api_key', 'apiKeys', 'api_keys', 'model', 'models', 'baseUrl', 'base_url', 'url', 'endpoint', 'enabled', 'mode']) {
           const v = (provConf as any)[k];
           if (v !== undefined && v !== null && v !== '') {
             (clone[providerId] as any)[k] = v;
