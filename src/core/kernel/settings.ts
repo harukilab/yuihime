@@ -3,7 +3,7 @@ import fs from 'fs';
 import fsPromises from 'fs/promises';
 import path from 'path';
 import { Logger, LogLevel } from '@shared/core/kernel/logger';
-import { toKeyArray, toSingleString } from './configNormalizer.js';
+import { toKeyArray, toSingleString, getProviderConfig } from './configNormalizer.js';
 import { resolveSystemRoot } from '../systemPaths.js';
 
 // --- Global log level filtering ---
@@ -175,14 +175,15 @@ private async ensureNodeModules() {
       return obj[keyCamel] !== undefined ? obj[keyCamel] : obj[keySnake];
     };
 
-    const getProviderConfig = (providerId: string) => {
-      const providersTable = this.settings.providers || {};
-      return providersTable[providerId] || this.settings[providerId] || {};
+    // Use the centralized normalizer that supports both legacy [providers.<id>]
+    // and new flat [<id>] config sections, plus alias mapping.
+    const normalizeGetProviderConfig = (providerId: string) => {
+      return getProviderConfig(this.settings, providerId);
     };
 
-    const geminiConf = getProviderConfig('gemini');
-    const anthropicConf = getProviderConfig('anthropic');
-    const openrouterConf = getProviderConfig('openrouter');
+    const geminiConf = normalizeGetProviderConfig('gemini');
+    const anthropicConf = normalizeGetProviderConfig('anthropic');
+    const openrouterConf = normalizeGetProviderConfig('openrouter');
 
     // LLM Providers
     const geminiKey = getVal(geminiConf, 'apiKey', 'api_key');
@@ -320,10 +321,10 @@ private async ensureNodeModules() {
   }
 
   getApiKey(): string {
-    const providersTable = this.settings.providers || {};
-    const geminiConf = providersTable.gemini || this.settings.gemini || {};
-    const configKey = geminiConf.apiKey !== undefined ? geminiConf.apiKey : geminiConf.api_key;
-    const keys = toKeyArray(configKey);
+    // Use the centralized normalizer that supports both legacy [providers.<id>]
+    // and new flat [<id>] config sections, plus alias mapping.
+    const geminiConf = getProviderConfig(this.settings, 'gemini');
+    const keys = geminiConf.apiKey || [];
     if (keys.length > 0) return keys[0];
     
     if (typeof window !== 'undefined') return '';

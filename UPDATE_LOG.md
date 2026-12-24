@@ -1,6 +1,11 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.444] - 2026-12-24
+### fix: Provider config alias support for Rust port compatibility
+- Support both legacy [providers.<id>] and new flat [<id>] config sections plus provider ID alias mapping (google->gemini) so API keys remain workable across TS and Rust port
+
+
 ## [4.443] - 2026-12-10
 ### Feature: Complete tool_choice modes (auto/required/none/tool) for all LLM providers
 - Add Hermes-style tool_choice control via PromptManager configSchema: auto | required | none | tool (force specific tool by name)
