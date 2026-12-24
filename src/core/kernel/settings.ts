@@ -335,14 +335,14 @@ private async ensureNodeModules() {
           }
         }
         // Ensure the flat apiKey (textarea field used by the Gemini UI) is
-        // populated when only apiKeys/api_keys exists under the providers table.
-        if (!clone[providerId]?.apiKey && provConf.api_keys) {
-          const keys = Array.isArray(provConf.api_keys) ? provConf.api_keys : [provConf.api_keys];
-          (clone[providerId] as any).apiKey = keys.join('\n');
-        }
-        if (!clone[providerId]?.apiKey && provConf.apiKeys) {
-          const keys = Array.isArray(provConf.apiKeys) ? provConf.apiKeys : [provConf.apiKeys];
-          (clone[providerId] as any).apiKey = keys.join('\n');
+        // populated when only api_key/api_keys/apiKeys exists under the
+        // providers table.
+        if (!clone[providerId]?.apiKey) {
+          const src = provConf.api_key ?? provConf.api_keys ?? provConf.apiKeys;
+          if (src) {
+            const keys = Array.isArray(src) ? src : [src];
+            (clone[providerId] as any).apiKey = keys.join('\n');
+          }
         }
       }
     }
