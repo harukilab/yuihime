@@ -27,6 +27,20 @@ export interface NeuralReplyResult {
   alreadyDelivered?: boolean;
 }
 
+/** Safely parse a JSON string from DB, returning fallback on any malformed value. */
+function safeJsonParse<T>(raw: any, fallback: T): T {
+  if (raw === undefined || raw === null) return fallback;
+  if (typeof raw === 'object') return raw as T;
+  if (typeof raw === 'string') {
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 export class NeuralInterface {
   private static db: any;
   private static lastForgetfulnessRun: number = 0;
@@ -86,14 +100,14 @@ export class NeuralInterface {
     const state: any = stateRow ? {
       status: stateRow.status || 'idle',
       energy: stateRow.energy !== undefined ? stateRow.energy : 100,
-      mood: JSON.parse(stateRow.mood || "{}"),
-      emotion: JSON.parse(stateRow.emotion || "{}"),
-      relation: JSON.parse(stateRow.relation || "{}"),
+      mood: safeJsonParse(stateRow.mood, {}),
+      emotion: safeJsonParse(stateRow.emotion, {}),
+      relation: safeJsonParse(stateRow.relation, {}),
       activePersonaId: computedActivePersonaId,
-      tone: stateRow.tone ? JSON.parse(stateRow.tone) : { pitch: 1.0, speed: 1.0, emotionalBias: 'neutral' },
-      activeContext: stateRow.activeContext ? JSON.parse(stateRow.activeContext) : [],
+      tone: safeJsonParse(stateRow.tone, { pitch: 1.0, speed: 1.0, emotionalBias: 'neutral' }),
+      activeContext: safeJsonParse(stateRow.activeContext, []),
       lastDreamCycle: stateRow.lastDreamCycle || 0,
-      systemHealth: stateRow.systemHealth ? JSON.parse(stateRow.systemHealth) : { latency: 0, successRate: 1.0, tasksCompleted: 0 },
+      systemHealth: safeJsonParse(stateRow.systemHealth, { latency: 0, successRate: 1.0, tasksCompleted: 0 }),
       heuristics: [],
       knowledge: []
     } : {
@@ -137,7 +151,7 @@ export class NeuralInterface {
       id: r.id,
       topic: r.topic,
       content: r.content,
-      tags: r.tags ? JSON.parse(r.tags) : [],
+      tags: safeJsonParse(r.tags, []),
       confidence: r.confidence || 0.8,
       updatedAt: r.updatedAt || Date.now()
     }));
@@ -150,10 +164,10 @@ export class NeuralInterface {
     const dreams: Dream[] = dreamRows.map((r: any) => ({
       id: r.id,
       concept: r.concept,
-      abstractions: r.abstractions ? JSON.parse(r.abstractions) : [],
+      abstractions: safeJsonParse(r.abstractions, []),
       strength: r.strength || 0.5,
       lastReinforced: r.lastReinforced || Date.now(),
-      underlyingMemories: r.underlyingMemories ? JSON.parse(r.underlyingMemories) : []
+      underlyingMemories: safeJsonParse(r.underlyingMemories, [])
     }));
 
     // 5. Load capabilities
@@ -164,7 +178,7 @@ export class NeuralInterface {
       description: r.description,
       type: r.type,
       enabled: r.enabled === 1,
-      config: r.config ? JSON.parse(r.config) : {}
+      config: safeJsonParse(r.config, {})
     }));
 
     // 6. Get identities
@@ -173,13 +187,13 @@ export class NeuralInterface {
       id: r.id,
       perceivedName: r.perceivedName,
       realName: r.realName,
-      habits: r.habits ? JSON.parse(r.habits) : [],
-      importantFacts: r.importantFacts ? JSON.parse(r.importantFacts) : [],
-      linkedAccounts: r.linkedAccounts ? JSON.parse(r.linkedAccounts) : [],
+      habits: safeJsonParse(r.habits, []),
+      importantFacts: safeJsonParse(r.importantFacts, []),
+      linkedAccounts: safeJsonParse(r.linkedAccounts, []),
       lastMet: r.lastMet || r.lastInteraction || Date.now(),
       ownerId: r.ownerId || 'local_user',
       source: r.source || 'telegram',
-      traits: r.traits ? JSON.parse(r.traits) : [],
+      traits: safeJsonParse(r.traits, []),
       trust: r.trust !== undefined ? r.trust : 50,
       affection: r.affection !== undefined ? r.affection : 50,
       reputation: r.reputation !== undefined ? r.reputation : 50,
@@ -262,9 +276,9 @@ export class NeuralInterface {
           ...receiverIdentity,
           perceivedName: refreshed.perceivedName,
           realName: refreshed.realName,
-          habits: refreshed.habits ? JSON.parse(refreshed.habits) : [],
-          importantFacts: refreshed.importantFacts ? JSON.parse(refreshed.importantFacts) : [],
-          linkedAccounts: refreshed.linkedAccounts ? JSON.parse(refreshed.linkedAccounts) : [],
+          habits: refreshed.habits ? safeJsonParse(refreshed.habits, []) : [],
+          importantFacts: refreshed.importantFacts ? safeJsonParse(refreshed.importantFacts, []) : [],
+          linkedAccounts: refreshed.linkedAccounts ? safeJsonParse(refreshed.linkedAccounts, []) : [],
           lastMet: refreshed.lastMet || refreshed.lastInteraction || Date.now(),
           trust: refreshed.trust !== undefined ? refreshed.trust : receiverIdentity.trust,
           affection: refreshed.affection !== undefined ? refreshed.affection : receiverIdentity.affection,
@@ -286,7 +300,7 @@ export class NeuralInterface {
           name: customPersonaRow.name,
           description: customPersonaRow.description,
           systemPrompt: customPersonaRow.systemPrompt || '',
-          traits: customPersonaRow.traits ? JSON.parse(customPersonaRow.traits) : [],
+          traits: customPersonaRow.traits ? safeJsonParse(customPersonaRow.traits, []) : [],
           color: customPersonaRow.color,
           archetype: customPersonaRow.archetype,
         };

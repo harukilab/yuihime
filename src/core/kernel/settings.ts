@@ -354,7 +354,7 @@ private async ensureNodeModules() {
         // populated when only api_key/api_keys/apiKeys exists under the
         // providers table.
         if (!clone[providerId]?.apiKey) {
-          const src = provConf.api_key ?? provConf.api_keys ?? provConf.apiKeys;
+          const src = (provConf as any).api_key ?? (provConf as any).api_keys ?? (provConf as any).apiKeys;
           if (src) {
             const keys = Array.isArray(src) ? src : [src];
             (clone[providerId] as any).apiKey = keys.join('\n');

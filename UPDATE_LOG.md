@@ -1,6 +1,16 @@
 # YuiHime Project Updates Logs
 ---
 
+## [4.447] - 2026-12-24
+### fix: perbaiki parse json di NeuralInterface think
+- menambahkan safeJsonParse untuk semua field JSON dari database agar tidak crash saat nilai bukan JSON valid
+
+
+## [4.446] - 2026-12-24
+### fix: ganti config.toml ke flat [gemini] section
+- mengubah [providers.gemini] menjadi flat [gemini] dengan apiKey (camelCase) agar konsisten dengan flat config yang diinginkan
+
+
 ## [4.445] - 2026-12-24
 ### fix: Web UI provider settings now show legacy providers.gemini keys
 - denormalizeForWeb backfills flat [<id>] sections from [providers.<id>] so settings.gemini / settings.openai etc. render in UI ProvidersTab and keys are visible as configured
