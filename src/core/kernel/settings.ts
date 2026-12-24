@@ -105,7 +105,9 @@ function denormalizeApiKeysForWeb(obj: any): void {
   }
   for (const [key, value] of Object.entries(obj)) {
     if (API_KEY_FIELDS.has(key) && Array.isArray(value)) {
-      obj[key] = value.join('\n');
+      // Keep apiKeys as a raw array so the web UI can render each key
+      // individually instead of joining them into a single string.
+      obj[key] = value;
     } else if (value && typeof value === 'object') {
       denormalizeApiKeysForWeb(value);
     }
@@ -331,6 +333,16 @@ private async ensureNodeModules() {
           if (v !== undefined && v !== null && v !== '') {
             (clone[providerId] as any)[k] = v;
           }
+        }
+        // Ensure the flat apiKey (textarea field used by the Gemini UI) is
+        // populated when only apiKeys/api_keys exists under the providers table.
+        if (!clone[providerId]?.apiKey && provConf.api_keys) {
+          const keys = Array.isArray(provConf.api_keys) ? provConf.api_keys : [provConf.api_keys];
+          (clone[providerId] as any).apiKey = keys.join('\n');
+        }
+        if (!clone[providerId]?.apiKey && provConf.apiKeys) {
+          const keys = Array.isArray(provConf.apiKeys) ? provConf.apiKeys : [provConf.apiKeys];
+          (clone[providerId] as any).apiKey = keys.join('\n');
         }
       }
     }
