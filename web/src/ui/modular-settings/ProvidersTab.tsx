@@ -174,7 +174,28 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
         }
       });
     }
+
+    // Fetch model pool for the opened provider subpage (e.g. Gemini config)
+    if (providerSubpage && providerSubpage !== 'custom') {
+      fetchProviderModels(providerSubpage);
+    }
   }, [providerSubpage, settings.gemini?.fallbackChain]);
+
+  const fetchProviderModels = async (providerId: string) => {
+    if (!providerId || rowModelsMap[providerId]?.length) return;
+    const cfg = getProviderConfig(providerId);
+    const apiKey = cfg?.apiKey || cfg?.api_key || cfg?.apiKeys || '';
+    try {
+      const res = await fetch(`/api/ai/models?provider=${providerId}&apiKey=${encodeURIComponent(apiKey)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setDynamicModels(prev => ({ ...prev, [providerId]: (data.models || []).map((m: any) => ({
+          label: m.displayName || m.name.split('/').pop() || m.name,
+          value: m.name.split('/').pop() || m.name
+        })) }));
+      }
+    } catch {}
+  };
 
   const updateFallbackChain = (newChain: any[]) => {
     setSettings((prev: any) => ({
