@@ -28,6 +28,8 @@ interface ProvidersTabProps {
   setSelectedSection: (val: string) => void;
   setSelectedSubmoduleCategory: (val: string) => void;
   renderFields: (module: any, configValue: any, onChange: (field: string, val: any) => void) => React.ReactNode;
+  dynamicModels: Record<string, any[]>;
+  setDynamicModels: React.Dispatch<React.SetStateAction<Record<string, any[]>>>;
   onShowInfo?: (title: string, text: string) => void;
 }
 
@@ -179,10 +181,10 @@ export const ProvidersTab: React.FC<ProvidersTabProps> = ({
     if (providerSubpage && providerSubpage !== 'custom') {
       fetchProviderModels(providerSubpage);
     }
-  }, [providerSubpage, settings.gemini?.fallbackChain]);
+  }, [providerSubpage, settings.gemini?.fallbackChain, dynamicModels, setDynamicModels]);
 
   const fetchProviderModels = async (providerId: string) => {
-    if (!providerId || rowModelsMap[providerId]?.length) return;
+    if (!providerId || dynamicModels[providerId]?.length) return;
     const cfg = getProviderConfig(providerId);
     const apiKey = cfg?.apiKey || cfg?.api_key || cfg?.apiKeys || '';
     try {

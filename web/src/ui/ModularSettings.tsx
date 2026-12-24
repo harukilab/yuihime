@@ -1365,6 +1365,8 @@ export const ModularSettings: React.FC<ModularSettingsProps> = ({
               setSelectedSection={setSelectedSection}
               setSelectedSubmoduleCategory={setSelectedSubmoduleCategory}
               renderFields={renderFields}
+              dynamicModels={dynamicModels}
+              setDynamicModels={setDynamicModels}
               onShowInfo={(title, text) => setActiveInfoText({ title, text })}
             />
           )}
